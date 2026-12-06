@@ -7,5 +7,6 @@ CONF_CONTRACT = "contract"
 CONF_ALERT_THRESHOLD = "alert_threshold"
 CONF_COST_ENABLED = "cost_enabled"
 CONF_TARIFFS = "tariffs"
+CONF_SPREAD_MISSING_DAYS = "spread_missing_days"
 DEFAULT_ALERT_THRESHOLD = 0
 STALE_AFTER_HOURS = 72

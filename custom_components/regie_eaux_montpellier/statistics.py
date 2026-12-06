@@ -16,6 +16,22 @@ from .history import HourlyTotal
 from .tariffs import HourlyCost
 
 
+def _with_dropped_hours[T](
+    queued: dict[datetime, T], current: dict[datetime, T], zero: T
+) -> dict[datetime, T]:
+    """Add hours published earlier but now absent, at the total carried forward.
+
+    Without this, turning off an estimate would leave its hours in the Recorder
+    with totals that no longer match the series.
+    """
+    merged = dict(current)
+    ordered = sorted(current)
+    for start in queued.keys() - current.keys():
+        before = [hour for hour in ordered if hour < start]
+        merged[start] = current[before[-1]] if before else zero
+    return dict(sorted(merged.items()))
+
+
 class WaterStatistics:
     """Import one stable water statistics series per subscribed contract."""
 
@@ -28,10 +44,11 @@ class WaterStatistics:
     def publish(self, points: list[HourlyTotal]) -> None:
         """Upsert changed hours, with a full replay after restart or reload."""
         rows: list[StatisticData] = []
-        for point in points:
-            if self._queued.get(point.start) != point.total_litres:
-                cubic_metres = point.total_litres / 1000
-                rows.append({"start": point.start, "state": cubic_metres, "sum": cubic_metres})
+        current = {point.start: point.total_litres for point in points}
+        for start, litres in _with_dropped_hours(self._queued, current, 0).items():
+            if self._queued.get(start) != litres or start not in current:
+                cubic_metres = litres / 1000
+                rows.append({"start": start, "state": cubic_metres, "sum": cubic_metres})
 
         if rows:
             async_add_external_statistics(
@@ -62,10 +79,11 @@ class WaterCostStatistics:
     def publish(self, points: list[HourlyCost]) -> None:
         """Send only updated hours, replaying history after a restart."""
         rows: list[StatisticData] = []
-        for point in points:
-            if self._queued.get(point.start) != point.total_eur:
-                euros = float(point.total_eur)
-                rows.append({"start": point.start, "state": euros, "sum": euros})
+        current = {point.start: point.total_eur for point in points}
+        for start, total in _with_dropped_hours(self._queued, current, Decimal(0)).items():
+            if self._queued.get(start) != total or start not in current:
+                euros = float(total)
+                rows.append({"start": start, "state": euros, "sum": euros})
 
         if rows:
             async_add_external_statistics(

@@ -38,12 +38,13 @@
     "step": {
       "init": {
         "title": "Water alerts and costs",
-        "description": "Enter 0 L to disable the consumption alert. The estimate covers variable costs including taxes. The initial rate applies from the selected date. To change the rate, choose a future date.",
+        "description": "Enter 0 L to disable the consumption alert. The estimate covers variable costs including taxes. The initial rate applies from the selected date. To change the rate, choose a future date. If the portal skips a day, the next reading covers several days: this option shares that volume equally (an estimate) in statistics and totals. The last reading sensor keeps the actual value.",
         "data": {
           "alert_threshold": "Alert threshold (L)",
           "cost_enabled": "Enable estimated costs",
           "price_per_m3": "Variable price including taxes",
-          "tariff_effective_from": "Rate effective date"
+          "tariff_effective_from": "Rate effective date",
+          "spread_missing_days": "Spread consumption over days without a reading"
         }
       }
     },

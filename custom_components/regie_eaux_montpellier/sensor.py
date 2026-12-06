@@ -97,7 +97,7 @@ class WaterSensor(WaterEntity, SensorEntity):
         if key == "last_reading":
             return reading.measured_at
 
-        summary = summarize(self.coordinator.data, datetime.now(PARIS).date())
+        summary = summarize(self.coordinator.totals_readings, datetime.now(PARIS).date())
         return {
             "daily_average": summary.average_litres,
             "month_volume": summary.month_m3,
