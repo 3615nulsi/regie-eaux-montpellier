@@ -38,12 +38,13 @@
     "step": {
       "init": {
         "title": "Alertes et coût de l’eau",
-        "description": "Saisissez 0 L pour désactiver l’alerte de consommation. Le coût estimé couvre la part variable TTC. Le premier tarif s’applique à partir de la date choisie. Pour changer le montant, choisissez une date future.",
+        "description": "Saisissez 0 L pour désactiver l’alerte de consommation. Le coût estimé couvre la part variable TTC. Le premier tarif s’applique à partir de la date choisie. Pour changer le montant, choisissez une date future. Si le portail saute un jour, le relevé suivant regroupe plusieurs jours : l’option répartit ce volume à parts égales (estimation) dans les statistiques et les totaux. Le capteur du dernier relevé garde la valeur réelle.",
         "data": {
           "alert_threshold": "Seuil d’alerte (L)",
           "cost_enabled": "Activer le coût estimé",
           "price_per_m3": "Tarif variable TTC",
-          "tariff_effective_from": "Date d’entrée en vigueur du tarif"
+          "tariff_effective_from": "Date d’entrée en vigueur du tarif",
+          "spread_missing_days": "Répartir la consommation sur les jours sans relevé"
         }
       }
     },

@@ -17,8 +17,23 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import InvalidAuth, MontpellierClient, PortalError, TemporaryError
-from .const import CONF_CONTRACT, CONF_COST_ENABLED, CONF_TARIFFS, DOMAIN, NAME
-from .history import PARIS, Reading, decode_history, encode_history, hourly_totals, merge_readings
+from .const import (
+    CONF_CONTRACT,
+    CONF_COST_ENABLED,
+    CONF_SPREAD_MISSING_DAYS,
+    CONF_TARIFFS,
+    DOMAIN,
+    NAME,
+)
+from .history import (
+    PARIS,
+    Reading,
+    decode_history,
+    encode_history,
+    hourly_totals,
+    merge_readings,
+    spread_missing_days,
+)
 from .http import PortalTransport
 from .statistics import WaterCostStatistics, WaterStatistics
 from .tariffs import decode_tariffs, estimate_costs
@@ -117,13 +132,26 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
             None,
         )
 
+    @property
+    def totals_readings(self) -> tuple[Reading, ...]:
+        """Return the readings used for totals, with skipped days estimated if enabled."""
+        if self.config_entry.options.get(CONF_SPREAD_MISSING_DAYS, False):
+            return spread_missing_days(self._readings)
+        return self._readings
+
+    @callback
+    def async_publish_statistics(self) -> None:
+        """Republish the water series, e.g. after the skipped-day option changes."""
+        self._statistics.publish(hourly_totals(self.totals_readings))
+        self.async_publish_costs()
+
     @callback
     def async_publish_costs(self) -> None:
         """Update estimated costs using cached readings and the stored tariff history."""
         options = self.config_entry.options
         if options.get(CONF_COST_ENABLED):
             tariffs = decode_tariffs(options.get(CONF_TARIFFS, []))
-            self._cost_statistics.publish(estimate_costs(self._readings, tariffs))
+            self._cost_statistics.publish(estimate_costs(self.totals_readings, tariffs))
 
     async def async_manual_refresh(self) -> None:
         """Respect the refresh cooldown and any server rate limit."""
@@ -172,7 +200,7 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
             self._needs_publish = True
 
         if self._needs_publish:
-            self._statistics.publish(hourly_totals(self._readings))
+            self._statistics.publish(hourly_totals(self.totals_readings))
             self._needs_publish = False
 
         self.async_publish_costs()

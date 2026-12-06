@@ -38,6 +38,7 @@ from .const import (
     CONF_ALERT_THRESHOLD,
     CONF_CONTRACT,
     CONF_COST_ENABLED,
+    CONF_SPREAD_MISSING_DAYS,
     CONF_TARIFFS,
     DEFAULT_ALERT_THRESHOLD,
     DOMAIN,
@@ -187,6 +188,7 @@ class WaterOptionsFlow(OptionsFlow):
                 **options,
                 CONF_ALERT_THRESHOLD: int(user_input[CONF_ALERT_THRESHOLD]),
                 CONF_COST_ENABLED: user_input[CONF_COST_ENABLED],
+                CONF_SPREAD_MISSING_DAYS: user_input.get(CONF_SPREAD_MISSING_DAYS, False),
             }
             if not updated[CONF_COST_ENABLED]:
                 return self.async_create_entry(data=updated)
@@ -220,6 +222,7 @@ class WaterOptionsFlow(OptionsFlow):
         defaults = {
             CONF_ALERT_THRESHOLD: options.get(CONF_ALERT_THRESHOLD, DEFAULT_ALERT_THRESHOLD),
             CONF_COST_ENABLED: options.get(CONF_COST_ENABLED, False),
+            CONF_SPREAD_MISSING_DAYS: options.get(CONF_SPREAD_MISSING_DAYS, False),
             _PRICE_FIELD: float(price),
             _EFFECTIVE_DATE_FIELD: effective_from.isoformat(),
             **(user_input or {}),
@@ -231,6 +234,9 @@ class WaterOptionsFlow(OptionsFlow):
                     vol.Required(
                         CONF_ALERT_THRESHOLD, default=defaults[CONF_ALERT_THRESHOLD]
                     ): NumberSelector(NumberSelectorConfig(min=0, step=1, mode=NumberSelectorMode.BOX)),
+                    vol.Required(
+                        CONF_SPREAD_MISSING_DAYS, default=defaults[CONF_SPREAD_MISSING_DAYS]
+                    ): BooleanSelector(),
                     vol.Required(
                         CONF_COST_ENABLED, default=defaults[CONF_COST_ENABLED]
                     ): BooleanSelector(),

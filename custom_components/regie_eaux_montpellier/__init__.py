@@ -37,6 +37,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: WaterConfigEntry) -> bo
 
 
 async def _async_entry_updated(hass: HomeAssistant, entry: WaterConfigEntry) -> None:
-    """Apply alert and cost options using the cached readings."""
-    entry.runtime_data.async_publish_costs()
+    """Apply alert, skipped-day and cost options using the cached readings."""
+    entry.runtime_data.async_publish_statistics()
     entry.runtime_data.async_update_listeners()

@@ -120,6 +120,36 @@ def decode_history(data: dict) -> tuple[Reading, ...]:
     )
 
 
+def spread_missing_days(readings: tuple[Reading, ...]) -> tuple[Reading, ...]:
+    """Share a volume covering several Paris days evenly over those days.
+
+    When the portal skips a day, the next reading carries the consumption of
+    every day since the previous one. The added readings are estimates placed
+    at the same Paris wall-clock time on each skipped day; they are only used
+    for totals and statistics, never stored. A reading published later for a
+    skipped day replaces the estimate, because the gap then no longer exists.
+    """
+    result: list[Reading] = []
+    previous: Reading | None = None
+    for reading in readings:
+        days = (reading.day - previous.day).days if previous is not None else 0
+        if previous is None or reading.volume_litres is None or days < 2:
+            result.append(reading)
+            previous = reading
+            continue
+
+        share, remainder = divmod(reading.volume_litres, days)
+        local = reading.measured_at.astimezone(PARIS)
+        index = previous.index_litres
+        for days_before in range(days - 1, 0, -1):
+            index += share
+            instant = (local - timedelta(days=days_before)).astimezone(UTC)
+            result.append(Reading(instant, index, share))
+        result.append(replace(reading, volume_litres=share + remainder))
+        previous = reading
+    return tuple(result)
+
+
 @dataclass(frozen=True)
 class Summary:
     """Volumes grouped by the Paris dates on which readings were measured."""

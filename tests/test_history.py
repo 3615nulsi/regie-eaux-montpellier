@@ -14,6 +14,7 @@ from custom_components.regie_eaux_montpellier.history import (
     hourly_totals,
     merge_readings,
     parse_readings,
+    spread_missing_days,
     summarize,
 )
 
@@ -143,3 +144,62 @@ class HistoryTest(TestCase):
         ):
             with self.subTest(key=key, value=value), self.assertRaises(InvalidReadings):
                 parse_readings({"resultats": [{**row, key: value}]}, "TEST")
+
+
+class SpreadMissingDaysTest(TestCase):
+    def readings(self):
+        # Shape seen on 3-5 Dec 2026: no reading on the 4th, 394 L on the 5th.
+        row = {"numeroContratAbonnement": "TEST"}
+        return parse_readings(
+            {"resultats": [
+                {**row, "dateReleve": "2026-12-02T00:00:00+01:00", "valeurIndex": 453758},
+                {**row, "dateReleve": "2026-12-03T12:00:00+01:00", "valeurIndex": 454073,
+                 "volumeConsoEnLitres": 315},
+                {**row, "dateReleve": "2026-12-05T12:00:00+01:00", "valeurIndex": 454467,
+                 "volumeConsoEnLitres": 394},
+            ]},
+            "TEST",
+        )
+
+    def test_skipped_day_gets_an_equal_share(self):
+        spread = spread_missing_days(self.readings())
+        self.assertEqual([r.day.day for r in spread], [2, 3, 4, 5])
+        self.assertEqual([r.volume_litres for r in spread[1:]], [315, 197, 197])
+        self.assertEqual(spread[2].index_litres, 454270)
+        self.assertEqual(spread[2].measured_at.astimezone(PARIS).hour, 12)
+        self.assertEqual(spread[-1], self.readings()[-1].__class__(
+            self.readings()[-1].measured_at, 454467, 197))
+        self.assertEqual(hourly_totals(spread)[-1].total_litres, 709)
+        self.assertAlmostEqual(summarize(spread, date(2026, 12, 6)).average_litres, 709 / 3)
+        self.assertEqual(summarize(spread, date(2026, 12, 6)).month_m3, 0.709)
+
+    def test_remainder_stays_on_the_actual_reading(self):
+        readings = self.readings()
+        odd = (*readings[:2], replace(readings[2], volume_litres=395))
+        self.assertEqual([r.volume_litres for r in spread_missing_days(odd)[2:]], [197, 198])
+
+    def test_consecutive_days_and_baseline_are_unchanged(self):
+        self.assertEqual(spread_missing_days(example()), example())
+        self.assertEqual(spread_missing_days(self.readings()[:2]), self.readings()[:2])
+        self.assertEqual(spread_missing_days(()), ())
+
+    def test_a_late_reading_for_the_skipped_day_replaces_the_estimate(self):
+        readings = self.readings()
+        late = replace(readings[1], measured_at=readings[1].measured_at + timedelta(days=1),
+                       index_litres=454250, volume_litres=177)
+        merged = merge_readings(readings, (late,))
+        self.assertEqual(spread_missing_days(merged), merged)
+
+    def test_three_day_gap_across_spring_dst(self):
+        row = {"numeroContratAbonnement": "TEST", "volumeConsoEnLitres": 300}
+        readings = parse_readings(
+            {"resultats": [
+                {**row, "dateReleve": "2026-03-27T12:00:00+01:00", "valeurIndex": 1000},
+                {**row, "dateReleve": "2026-03-30T12:00:00+02:00", "valeurIndex": 1300},
+            ]},
+            "TEST",
+        )
+        spread = spread_missing_days(readings)
+        self.assertEqual([r.day.day for r in spread], [27, 28, 29, 30])
+        self.assertEqual({r.measured_at.astimezone(PARIS).hour for r in spread}, {12})
+        self.assertEqual([r.volume_litres for r in spread[1:]], [100, 100, 100])
