@@ -2,7 +2,7 @@
 
 Intégration personnalisée pour le portail abonnés de la Régie des eaux de Montpellier Méditerranée Métropole. Elle récupère les relevés du compteur d’eau et importe les volumes à leur date de mesure dans le tableau de bord Énergie. Elle est configurée depuis l’interface de Home Assistant et s’exécute sur Home Assistant OS sans navigateur.
 
-**Version 0.1.7.** L’intégration récupère les relevés chaque jour à 05 h 15, heure de Paris. Elle permet d’ajouter le coût estimé de l’eau au tableau de bord Énergie. La connexion et la récupération des relevés ont été vérifiées sur un compte réel avec une version précédente sur Home Assistant Green et Core 2026.11.x.
+**Version 0.1.8.** L’intégration récupère les relevés chaque jour à 05 h 15, heure de Paris, et réessaie à 13 h 15 puis 19 h 15 si le relevé de la veille manque. Elle permet d’ajouter le coût estimé de l’eau au tableau de bord Énergie. La connexion et la récupération des relevés ont été vérifiées sur un compte réel avec une version précédente sur Home Assistant Green et Core 2026.11.x.
 
 ## Installation manuelle sur Home Assistant Green
 
