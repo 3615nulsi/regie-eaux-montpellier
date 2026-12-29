@@ -113,8 +113,10 @@ Pour exécuter aussi les tests du Config Flow, des entités et du Recorder, util
 ```sh
 python3.14 -m venv .venv
 . .venv/bin/activate
-python -m pip install 'homeassistant==2026.11.2' 'pytest-homeassistant==2026.11.2'
+python -m pip install 'homeassistant==2026.12.4' 'pytest-homeassistant==2026.12.4' 'habluetooth==7.2.1'
 python -m pytest -q
 ```
+
+Les tests GitHub utilisent un portail simulé. Pour reproduire la seconde configuration dans un environnement séparé, installer `homeassistant==2026.11.2`, `pytest-homeassistant==2026.11.2` et `habluetooth==7.1.3`. Ces dépendances sont réservées aux tests.
 
 Le projet est sous licence MIT. Le dépôt [Eaux de Marseille](https://github.com/EnO33/eaux-marseille-ha), d’EnO33 et de ses contributeurs, a servi de référence fonctionnelle. La [note d’analyse](ANALYSE.md) décrit les éléments consultés, les adaptations et les inconnues.
