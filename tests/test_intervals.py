@@ -92,3 +92,16 @@ class IntervalTests(TestCase):
         self.assertIsNone(last_hours(rows))
         self.assertIsNone(high_consumption(rows, 500, True))
         self.assertIsNone(average_24h(rows))
+
+    def test_existing_duplicate_does_not_block_upgrade(self):
+        old = self.rows + (meter(73, 1500, 1200),)
+        updated = old + (meter(97, 1750, 250),)
+        self.assertFalse(suspected_duplicate(updated, old))
+        self.assertEqual(inconsistent_count(updated), 1)
+        self.assertTrue(suspected_duplicate(updated + (meter(98, 1750, 250),), old))
+
+    def test_backfilled_duplicate_and_correction(self):
+        inserted = self.rows[:2] + (meter(71, 1500, 1200),) + self.rows[2:]
+        self.assertTrue(suspected_duplicate(inserted, self.rows))
+        corrected = inserted[:-1] + (meter(72, 1500, 0),)
+        self.assertFalse(suspected_duplicate(corrected, inserted))

@@ -1,18 +1,15 @@
 # Journal des changements
 
-## 0.2.0b2 · Version d’essai
+## 0.2.0 · 29 décembre 2026
 
-- Ajout des coûts variables du mois et de l’année selon les tarifs datés déjà configurés.
-- Ajout du volume publié pour le mois précédent et d’une estimation de la variation mensuelle à durée égale. La comparaison est inconnue si la référence manque ou vaut zéro.
-- Ajout du capteur binaire de relevé ancien au-delà de 72 h.
-- Calculs locaux, mêmes sources Énergie et même stockage. Aucun réglage à ressaisir.
+La moyenne quotidienne tient désormais compte de la durée réelle entre les relevés. Vérifiez les seuils de vos automatisations qui utilisent cette moyenne.
 
-## 0.2.0b1 · Version d’essai
+- Moyennes sur 7 et 30 jours, volume ramené à 24 h et durée du dernier intervalle.
+- Volume du mois précédent, comparaison à durée égale et coûts variables estimés du mois et de l’année.
+- Dernière synchronisation réussie et alerte si le dernier relevé date de plus de 72 h.
+- Détection de certains doublons sans bloquer la synchronisation à cause d’un ancien doublon.
 
-- Correction de la moyenne quotidienne pondérée par la durée. Vérifier les automatisations qui utilisent sa valeur.
-- Moyennes sur 7 et 30 jours, durée du dernier intervalle, volume ramené à 24 h et dernière synchronisation.
-- Option de seuil sur 24 h. Le seuil brut par relevé reste le comportement par défaut.
-- Vérification des écarts d’index et refus de certains doublons.
+**Mise à jour depuis la 0.1.7** — Conservez votre entrée et vos sources Énergie. Le seuil reste appliqué au volume brut par relevé. Pour le calculer sur 24 h, activez l’option dans **Configurer**. Aucun appel supplémentaire au portail.
 
 ## 0.1.7
 

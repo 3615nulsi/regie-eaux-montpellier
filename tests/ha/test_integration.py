@@ -363,3 +363,25 @@ async def test_old_readings_and_preserved_ids(hass, recorder_mock, portal, freez
     after = entity_state(hass, entry, "sensor", "daily_average")
     assert after.entity_id == before.entity_id
     assert after.state == before.state
+
+
+async def test_duplicate_rejection_preserves_cache_and_statistics(hass, recorder_mock, portal):
+    entry = await add_contract(hass)
+    coordinator = entry.runtime_data
+    before = coordinator.data
+    original = await recorded_hours(hass, coordinator.statistic_id)
+    latest = portal["payload"]["resultats"][0]
+    shifted = {**latest, "dateReleve": "2026-11-19T13:00:00+01:00"}
+    portal["payload"] = {"nbTotalResultats": 1, "resultats": [shifted]}
+    with patch(f"{COORDINATOR}.monotonic", return_value=10**12) as clock:
+        await coordinator.async_refresh()
+        assert not coordinator.last_update_success
+        assert coordinator.latest == before[-1]
+        assert await recorded_hours(hass, coordinator.statistic_id) == original
+        shifted.update(volumeConsoEnLitres=0, volumeConsoEnM3=0)
+        clock.return_value += 120
+        await coordinator.async_refresh()
+        assert coordinator.last_update_success
+        assert coordinator.latest.volume_litres == 0
+        result = await recorded_hours(hass, coordinator.statistic_id)
+        assert result[-1]["sum"] == original[-1]["sum"]

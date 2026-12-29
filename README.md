@@ -2,7 +2,7 @@
 
 Intégration personnalisée pour le portail abonnés de la Régie des eaux de Montpellier Méditerranée Métropole. Elle récupère les relevés du compteur d’eau et importe les volumes à leur date de mesure dans le tableau de bord Énergie. Elle est configurée depuis l’interface de Home Assistant et s’exécute sur Home Assistant OS sans navigateur.
 
-**Version d’essai 0.2.0b2** · Le relevé automatique reste programmé à 05 h 15, heure de Paris. Les nouveaux calculs sont locaux. Consulter le [journal des changements](CHANGELOG.md) pour les effets sur les automatisations.
+**Version 0.2.0** · Le relevé automatique reste programmé à 05 h 15, heure de Paris. Les nouveaux calculs sont locaux. Consulter le [journal des changements](CHANGELOG.md) pour les effets sur les automatisations.
 
 ## Installation manuelle sur Home Assistant Green
 
@@ -14,12 +14,10 @@ Intégration personnalisée pour le portail abonnés de la Régie des eaux de Mo
 
 ## Installation depuis le Marketplace ou HACS
 
-Les installations depuis un lien nécessitent une publication du code dans un dépôt GitHub public. Ce projet est livré avec les métadonnées nécessaires et le chemin prévu `MisteurZZ/regie-eaux-montpellier`. Si le dépôt est publié sous une autre URL, ajustez les champs `documentation`, `issue_tracker` et `codeowners` du manifeste. Le dépôt GitHub `MisteurZZ/regie-eaux-montpellier` contient le code de l’intégration.
+Le dépôt de l’intégration est [MisteurZZ/regie-eaux-montpellier](https://github.com/MisteurZZ/regie-eaux-montpellier).
 
-- **Home Assistant 2026.11.x**. HACS est remplacé par le Marketplace intégré. Après publication, ouvrez **Paramètres → Marketplace → Ajouter depuis un lien**, connectez GitHub si demandé, entrez l’URL publique et installez le projet comme intégration. Redémarrez Home Assistant si l’interface le demande. [Documentation du Marketplace](https://www.home-assistant.io/integrations/marketplace/)
-- **Home Assistant 2026.10 avec HACS**. Dans **HACS → menu ⋮ → Dépôts personnalisés**, entrez l’URL publique, sélectionnez **Intégration**, puis téléchargez l’intégration et redémarrez. Cette version de Home Assistant est compatible avec les API visées et le parcours HACS reste à vérifier sur une instance. [Documentation HACS](https://www.hacs.xyz/docs/faq/custom_repositories/)
-
-Après installation, ajoutez le contrat dans **Paramètres → Appareils et services**.
+- **Mise à jour** — Ouvrez la fiche de l’intégration dans le Marketplace ou HACS. Installez la mise à jour et redémarrez Home Assistant si demandé. Conservez le contrat configuré et les sources Énergie existantes.
+- **Première installation** — Ajoutez le dépôt à partir de son lien dans le Marketplace ou comme dépôt personnalisé de type Intégration dans HACS. Une fois l’installation terminée, ajoutez le contrat dans **Paramètres → Appareils et services**.
 
 ## Entités
 
@@ -51,9 +49,9 @@ Dans **Configurer**, le seuil est exprimé par relevé comme en 0.1.7. Pour teni
 
 La durée des intervalles est calculée en UTC. Les limites des mois suivent l’heure de Paris. La comparaison part du premier jour de chaque mois à minuit et s’arrête à la durée commune disponible au dernier relevé. Les intervalles à cheval sur une limite sont répartis au prorata, uniquement pour les estimations. Une référence nulle, incomplète ou incohérente donne un état inconnu. La moyenne générale exclut les volumes absents, les durées inconnues et les écarts d’index incohérents. Les volumes nuls restent inclus.
 
-L’attribut `inconsistent_intervals` de la connexion indique le nombre d’intervalles incohérents en cache. Un nouveau lot présentant deux index consécutifs identiques associés au même volume positif est refusé pour éviter un doublon. Le cache antérieur est conservé. Cette protection ne détecte pas toutes les corrections possibles.
+L’attribut `inconsistent_intervals` de la connexion indique le nombre d’intervalles incohérents en cache. L’intégration refuse un lot qui introduit deux index consécutifs identiques associés au même volume positif. Elle conserve le cache antérieur. Un doublon déjà présent dans ce cache reste signalé et ne bloque pas la réception de relevés ultérieurs. Cette protection ne détecte pas toutes les corrections possibles.
 
-Pour la mise à niveau, conserver une sauvegarde et le dossier de la version précédente. Remplacer le dossier de l’intégration sans supprimer son entrée ni les sources Énergie puis redémarrer. Le retour en 0.1.7 utilise le même format de cache. Vérifier les automatisations fondées sur la moyenne quotidienne.
+Pour une mise à niveau manuelle, conserver une sauvegarde et le dossier de la version précédente. Remplacer le dossier de l’intégration sans supprimer son entrée ni les sources Énergie puis redémarrer. Le retour en 0.1.7 utilise le même format de cache. Vérifier les automatisations fondées sur la moyenne quotidienne.
 
 ## Tableau de bord Énergie
 

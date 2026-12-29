@@ -185,7 +185,7 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
         self._failures = 0
         merged = merge_readings(self._readings, returned)
         if merged != self._readings:
-            if suspected_duplicate(merged):
+            if suspected_duplicate(merged, self._readings):
                 raise UpdateFailed(
                     "Repeated positive volume at an unchanged meter index. "
                     "Previous history retained pending verification."

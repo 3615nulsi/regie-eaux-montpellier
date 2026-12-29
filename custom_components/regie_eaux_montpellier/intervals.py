@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta, timezone
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -32,15 +33,24 @@ def inconsistent_count(rows: tuple[Reading, ...]) -> int:
     )
 
 
-def suspected_duplicate(rows: tuple[Reading, ...]) -> bool:
-    """A positive interval cannot repeat with an unchanged consecutive index."""
-    return any(
-        b.volume_litres is not None
+def _duplicate_pairs(rows: tuple[Reading, ...]) -> set[tuple[Reading, Reading]]:
+    """Identify positive volumes repeated on consecutive unchanged indexes."""
+    return {
+        (a, b)
+        for a, b in pairwise(rows)
+        if b.volume_litres is not None
         and b.volume_litres > 0
         and b.volume_litres == a.volume_litres
         and b.index_litres == a.index_litres
-        for a, b in zip(rows, rows[1:])
-    )
+    }
+
+
+def suspected_duplicate(
+    rows: tuple[Reading, ...], known: tuple[Reading, ...] = ()
+) -> bool:
+    """Reject only new duplicate pairs, never block updates on a legacy pair."""
+    found = _duplicate_pairs(rows)
+    return bool(found and found.difference(_duplicate_pairs(known)))
 
 
 def last_hours(rows: tuple[Reading, ...]) -> float | None:
