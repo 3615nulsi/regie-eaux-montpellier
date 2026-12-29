@@ -3,21 +3,68 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
 )
-from homeassistant.const import UnitOfVolume
+from homeassistant.const import PERCENTAGE, UnitOfTime, UnitOfVolume
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import WaterConfigEntry, WaterCoordinator
 from .entity import WaterEntity
 from .history import PARIS, summarize
+from .intervals import average_24h, last_hours
+
+PERIOD_KEYS = {
+    "previous_month_volume": "previous_m3",
+    "month_cost": "month_eur",
+    "year_cost": "year_eur",
+    "month_change": "change_pct",
+}
 
 SENSORS = (
+    SensorEntityDescription(
+        key="previous_month_volume",
+        device_class=SensorDeviceClass.VOLUME,
+        native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
+        suggested_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
+        suggested_display_precision=3,
+    ),
+    SensorEntityDescription(
+        key="month_change",
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=1,
+    ),
+    *(
+        SensorEntityDescription(
+            key=metric,
+            device_class=SensorDeviceClass.MONETARY,
+            native_unit_of_measurement="EUR",
+            suggested_display_precision=2,
+        )
+        for metric in ("month_cost", "year_cost")
+    ),
+    SensorEntityDescription(key="last_sync", device_class=SensorDeviceClass.TIMESTAMP),
+    SensorEntityDescription(
+        key="interval_hours",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        suggested_display_precision=1,
+    ),
+    *(
+        SensorEntityDescription(
+            key=metric,
+            device_class=SensorDeviceClass.VOLUME,
+            native_unit_of_measurement=UnitOfVolume.LITERS,
+            suggested_unit_of_measurement=UnitOfVolume.LITERS,
+            suggested_display_precision=1,
+        )
+        for metric in ("last_normalized", "average_7d", "average_30d")
+    ),
     SensorEntityDescription(
         key="meter_index",
         device_class=SensorDeviceClass.WATER,
@@ -80,16 +127,38 @@ class WaterSensor(WaterEntity, SensorEntity):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        if self.entity_description.key in ("month_volume", "year_volume"):
+        if self.entity_description.key in ("month_volume", "year_volume", *PERIOD_KEYS):
             self._track_hourly_state()
 
     @property
-    def native_value(self) -> datetime | float | int | None:
+    def extra_state_attributes(self) -> dict | None:
+        key = self.entity_description.key
+        if key == "previous_month_volume":
+            return {"partial": self.coordinator.calendar_totals.previous_partial}
+        if key == "month_change":
+            return {"compared_hours": self.coordinator.calendar_totals.comparison_hours}
+        return None
+
+    @property
+    def native_value(self) -> datetime | Decimal | float | int | None:
         """Return the dated reading or a period summary."""
+        key = self.entity_description.key
+        if key == "last_sync":
+            return self.coordinator.last_sync
         reading = self.coordinator.latest
         if reading is None:
             return None
-        key = self.entity_description.key
+        if key in PERIOD_KEYS:
+            return getattr(self.coordinator.calendar_totals, PERIOD_KEYS[key])
+        rows = self.coordinator.data or ()
+        if key == "interval_hours":
+            return last_hours(rows)
+        if key == "last_normalized":
+            return average_24h(rows[-2:])
+        if key == "average_7d":
+            return average_24h(rows, 7)
+        if key == "average_30d":
+            return average_24h(rows, 30)
         if key == "meter_index":
             return reading.index_litres / 1000
         if key == "last_volume":
@@ -97,7 +166,7 @@ class WaterSensor(WaterEntity, SensorEntity):
         if key == "last_reading":
             return reading.measured_at
 
-        summary = summarize(self.coordinator.data, datetime.now(PARIS).date())
+        summary = summarize(rows, datetime.now(PARIS).date())
         return {
             "daily_average": summary.average_litres,
             "month_volume": summary.month_m3,

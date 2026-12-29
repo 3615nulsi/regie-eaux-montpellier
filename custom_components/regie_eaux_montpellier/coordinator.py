@@ -20,6 +20,8 @@ from .api import InvalidAuth, MontpellierClient, PortalError, TemporaryError
 from .const import CONF_CONTRACT, CONF_COST_ENABLED, CONF_TARIFFS, DOMAIN, NAME
 from .history import PARIS, Reading, decode_history, encode_history, hourly_totals, merge_readings
 from .http import PortalTransport
+from .intervals import suspected_duplicate
+from .periods import Periods, periods
 from .statistics import WaterCostStatistics, WaterStatistics
 from .tariffs import decode_tariffs, estimate_costs
 
@@ -53,6 +55,8 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
         self._statistics = WaterStatistics(hass, contract_key)
         self._cost_statistics = WaterCostStatistics(hass, contract_key)
         self._readings: tuple[Reading, ...] = ()
+        self._period_cache: tuple[date, Periods] | None = None
+        self.last_sync: datetime | None = None
         self._failures = 0
         self._next_attempt = 0.0
         self._needs_publish = True
@@ -117,9 +121,23 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
             None,
         )
 
+    @property
+    def calendar_totals(self) -> Periods:
+        """Share a single calculation across sensors until local midnight or an update."""
+        today = dt_util.utcnow().astimezone(PARIS).date()
+        if self._period_cache is None or self._period_cache[0] != today:
+            options = self.config_entry.options
+            prices = (
+                decode_tariffs(options.get(CONF_TARIFFS, []))
+                if options.get(CONF_COST_ENABLED) else ()
+            )
+            self._period_cache = (today, periods(self._readings, today, prices))
+        return self._period_cache[1]
+
     @callback
     def async_publish_costs(self) -> None:
         """Update estimated costs using cached readings and the stored tariff history."""
+        self._period_cache = None
         options = self.config_entry.options
         if options.get(CONF_COST_ENABLED):
             tariffs = decode_tariffs(options.get(CONF_TARIFFS, []))
@@ -167,6 +185,11 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
         self._failures = 0
         merged = merge_readings(self._readings, returned)
         if merged != self._readings:
+            if suspected_duplicate(merged):
+                raise UpdateFailed(
+                    "Repeated positive volume at an unchanged meter index. "
+                    "Previous history retained pending verification."
+                )
             await self._store.async_save(encode_history(merged))
             self._readings = merged
             self._needs_publish = True
@@ -176,6 +199,7 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
             self._needs_publish = False
 
         self.async_publish_costs()
+        self.last_sync = dt_util.utcnow()
         return self._readings
 
 

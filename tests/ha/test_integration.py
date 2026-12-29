@@ -312,3 +312,54 @@ async def test_estimated_cost_options_publish_energy_statistics(hass, recorder_m
 
     assert await hass.config_entries.async_reload(entry.entry_id)
     assert await recorded_hours(hass, cost_id) == corrected
+
+
+async def test_interval_entities_and_local_alert_mode(hass, recorder_mock, portal, freezer):
+    freezer.move_to(datetime(2026, 11, 19, 13, tzinfo=timezone.utc))
+    portal["payload"]["resultats"][0]["dateReleve"] = "2026-11-19T00:00:00+01:00"
+    entry = await add_contract(hass)
+    before = portal["request_count"]
+    assert float(entity_state(hass, entry, "sensor", "interval_hours").state) == 12
+    assert float(entity_state(hass, entry, "sensor", "last_normalized").state) == 1066
+    assert entity_state(hass, entry, "sensor", "last_sync").state not in ("unknown", "unavailable")
+    assert entity_state(hass, entry, "sensor", "average_7d").state == "unknown"
+    assert entity_state(hass, entry, "sensor", "month_change").state == "unknown"
+    assert entity_state(hass, entry, "binary_sensor", "stale_reading").state == "off"
+    for enabled in (False, True, False):
+        flow = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            flow["flow_id"],
+            {
+                CONF_ALERT_THRESHOLD: 800, "alert_per_day": enabled,
+                CONF_COST_ENABLED: True, "price_per_m3": 3.0,
+                "tariff_effective_from": "2026-11-17",
+            },
+        )
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done()
+        alert = entity_state(hass, entry, "binary_sensor", "consumption_alert")
+        assert alert.state == ("on" if enabled else "off")
+        assert alert.attributes["per_day"] == enabled
+        for key in ("month_cost", "year_cost"):
+            assert float(entity_state(hass, entry, "sensor", key).state) == pytest.approx(
+                4.116, abs=0.005
+            )
+    assert portal["request_count"] == before
+
+
+async def test_old_readings_and_preserved_ids(hass, recorder_mock, portal, freezer):
+    freezer.move_to(datetime(2026, 12, 4, 12, tzinfo=timezone.utc))
+    entry = await add_contract(hass)
+    status = entity_state(hass, entry, "binary_sensor", "stale_reading")
+    assert status.state == "on"
+    previous = entity_state(hass, entry, "sensor", "previous_month_volume")
+    assert float(previous.state) == pytest.approx(1.372)
+    assert previous.attributes["partial"] is True
+    assert entity_state(hass, entry, "sensor", "month_cost").state == "unknown"
+    before = entity_state(hass, entry, "sensor", "daily_average")
+    assert float(before.state) == pytest.approx(1372 * 24 / 66, abs=0.06)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    after = entity_state(hass, entry, "sensor", "daily_average")
+    assert after.entity_id == before.entity_id
+    assert after.state == before.state

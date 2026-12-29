@@ -38,12 +38,13 @@
     "step": {
       "init": {
         "title": "Water alerts and costs",
-        "description": "Enter 0 L to disable the consumption alert. The estimate covers variable costs including taxes. The initial rate applies from the selected date. To change the rate, choose a future date.",
+        "description": "Enter 0 L to disable the consumption alert. The estimate covers variable costs including taxes. The initial rate applies from the selected date. To change the rate, choose a future date. The default threshold uses the last raw volume. The 24 h option scales it by the actual elapsed time. This setting only affects Home Assistant.",
         "data": {
           "alert_threshold": "Alert threshold (L)",
           "cost_enabled": "Enable estimated costs",
           "price_per_m3": "Variable price including taxes",
-          "tariff_effective_from": "Rate effective date"
+          "tariff_effective_from": "Rate effective date",
+          "alert_per_day": "Scale the latest interval to 24 h for the alert"
         }
       }
     },
@@ -72,6 +73,43 @@
       },
       "year_volume": {
         "name": "This year's consumption"
+      },
+      "last_sync": {
+        "name": "Last successful sync"
+      },
+      "interval_hours": {
+        "name": "Last interval duration"
+      },
+      "last_normalized": {
+        "name": "Last interval scaled to 24 h"
+      },
+      "average_7d": {
+        "name": "Estimated daily average over 7 days"
+      },
+      "average_30d": {
+        "name": "Estimated daily average over 30 days"
+      },
+      "previous_month_volume": {
+        "name": "Previous month consumption",
+        "state_attributes": {
+          "partial": {
+            "name": "Incomplete history"
+          }
+        }
+      },
+      "month_change": {
+        "name": "Month-on-month change over equal durations (estimate)",
+        "state_attributes": {
+          "compared_hours": {
+            "name": "Compared duration (h)"
+          }
+        }
+      },
+      "month_cost": {
+        "name": "Estimated monthly variable cost"
+      },
+      "year_cost": {
+        "name": "Estimated yearly variable cost"
       }
     },
     "binary_sensor": {
@@ -92,6 +130,9 @@
           },
           "energy_statistic_id": {
             "name": "Energy statistic ID"
+          },
+          "inconsistent_intervals": {
+            "name": "Inconsistent intervals in history"
           }
         }
       },
@@ -100,8 +141,17 @@
         "state_attributes": {
           "threshold_litres": {
             "name": "Alert threshold (L)"
+          },
+          "per_day": {
+            "name": "Threshold per 24 h"
+          },
+          "interval_hours": {
+            "name": "Last interval duration (h)"
           }
         }
+      },
+      "stale_reading": {
+        "name": "Reading older than 72 h"
       }
     },
     "button": {

@@ -8,6 +8,8 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, DecimalException
 from zoneinfo import ZoneInfo
 
+from .intervals import average_24h
+
 PARIS = ZoneInfo("Europe/Paris")
 UTC = timezone.utc
 
@@ -130,7 +132,7 @@ class Summary:
 
 
 def summarize(readings: tuple[Reading, ...], today: date) -> Summary:
-    """Calculate totals and a mean per day with a published volume."""
+    """Keep calendar totals by reading date and average over elapsed time."""
     by_day: dict[date, int] = defaultdict(int)
     for reading in readings:
         if reading.volume_litres is not None:
@@ -143,7 +145,7 @@ def summarize(readings: tuple[Reading, ...], today: date) -> Summary:
     ]
     yearly = [litres for day, litres in by_day.items() if day.year == today.year]
     return Summary(
-        sum(by_day.values()) / len(by_day) if by_day else None,
+        average_24h(readings),
         sum(monthly) / 1000 if monthly else None,
         sum(yearly) / 1000 if yearly else None,
     )

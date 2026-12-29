@@ -32,7 +32,7 @@ class HistoryTest(TestCase):
         self.assertIsNone(readings[0].volume_litres)
         self.assertEqual([r.volume_litres for r in readings[1:]], [429, 410, 533])
         snapshot = summarize(readings, date(2026, 11, 20))
-        self.assertAlmostEqual(snapshot.average_litres, 457.333333333)
+        self.assertAlmostEqual(snapshot.average_litres, 1372 * 24 / 66)
         self.assertEqual(snapshot.month_m3, 1.372)
         self.assertEqual(snapshot.year_m3, 1.372)
         self.assertEqual(
@@ -94,7 +94,9 @@ class HistoryTest(TestCase):
         self.assertEqual([p.total_litres for p in points], [0, 10, 30])
         self.assertEqual([p.start.hour for p in points], [23, 0, 1])
         self.assertEqual([p.start.astimezone(PARIS).fold for p in points[-2:]], [0, 1])
-        self.assertEqual(summarize(readings, date(2026, 10, 25)).average_litres, 30)
+        # Index rises by 10 L but the interval claims 20 L. Keep the
+        # published points above while excluding that rate from the mean.
+        self.assertIsNone(summarize(readings, date(2026, 10, 25)).average_litres)
 
     def test_dst_spring_and_paris_year_boundary(self):
         row = {"numeroContratAbonnement": "TEST", "valeurIndex": 1000, "volumeConsoEnLitres": 1}
@@ -143,3 +145,4 @@ class HistoryTest(TestCase):
         ):
             with self.subTest(key=key, value=value), self.assertRaises(InvalidReadings):
                 parse_readings({"resultats": [{**row, key: value}]}, "TEST")
+

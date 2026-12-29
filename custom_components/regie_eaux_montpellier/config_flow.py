@@ -35,6 +35,7 @@ from .api import (
     TemporaryError,
 )
 from .const import (
+    CONF_ALERT_PER_DAY,
     CONF_ALERT_THRESHOLD,
     CONF_CONTRACT,
     CONF_COST_ENABLED,
@@ -185,6 +186,9 @@ class WaterOptionsFlow(OptionsFlow):
         if user_input is not None:
             updated = {
                 **options,
+                CONF_ALERT_PER_DAY: user_input.get(
+                    CONF_ALERT_PER_DAY, options.get(CONF_ALERT_PER_DAY, False)
+                ),
                 CONF_ALERT_THRESHOLD: int(user_input[CONF_ALERT_THRESHOLD]),
                 CONF_COST_ENABLED: user_input[CONF_COST_ENABLED],
             }
@@ -218,6 +222,7 @@ class WaterOptionsFlow(OptionsFlow):
             effective_from = getattr(coordinator, "first_volume_day", None) or today
 
         defaults = {
+            CONF_ALERT_PER_DAY: options.get(CONF_ALERT_PER_DAY, False),
             CONF_ALERT_THRESHOLD: options.get(CONF_ALERT_THRESHOLD, DEFAULT_ALERT_THRESHOLD),
             CONF_COST_ENABLED: options.get(CONF_COST_ENABLED, False),
             _PRICE_FIELD: float(price),
@@ -231,6 +236,9 @@ class WaterOptionsFlow(OptionsFlow):
                     vol.Required(
                         CONF_ALERT_THRESHOLD, default=defaults[CONF_ALERT_THRESHOLD]
                     ): NumberSelector(NumberSelectorConfig(min=0, step=1, mode=NumberSelectorMode.BOX)),
+                    vol.Required(
+                        CONF_ALERT_PER_DAY, default=defaults[CONF_ALERT_PER_DAY]
+                    ): BooleanSelector(),
                     vol.Required(
                         CONF_COST_ENABLED, default=defaults[CONF_COST_ENABLED]
                     ): BooleanSelector(),

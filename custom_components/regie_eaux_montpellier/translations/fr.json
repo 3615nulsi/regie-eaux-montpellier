@@ -38,12 +38,13 @@
     "step": {
       "init": {
         "title": "Alertes et coût de l’eau",
-        "description": "Saisissez 0 L pour désactiver l’alerte de consommation. Le coût estimé couvre la part variable TTC. Le premier tarif s’applique à partir de la date choisie. Pour changer le montant, choisissez une date future.",
+        "description": "Saisissez 0 L pour désactiver l’alerte de consommation. Le coût estimé couvre la part variable TTC. Le premier tarif s’applique à partir de la date choisie. Pour changer le montant, choisissez une date future. Par défaut, le seuil porte sur le volume brut du dernier relevé. Le mode 24 h compare ce volume ramené à 24 h selon la durée réelle. Ce réglage reste local à Home Assistant.",
         "data": {
           "alert_threshold": "Seuil d’alerte (L)",
           "cost_enabled": "Activer le coût estimé",
           "price_per_m3": "Tarif variable TTC",
-          "tariff_effective_from": "Date d’entrée en vigueur du tarif"
+          "tariff_effective_from": "Date d’entrée en vigueur du tarif",
+          "alert_per_day": "Comparer le dernier intervalle sur une base de 24 h"
         }
       }
     },
@@ -72,6 +73,43 @@
       },
       "year_volume": {
         "name": "Consommation de l’année"
+      },
+      "last_sync": {
+        "name": "Dernière synchronisation réussie"
+      },
+      "interval_hours": {
+        "name": "Durée du dernier intervalle"
+      },
+      "last_normalized": {
+        "name": "Dernier intervalle ramené à 24 h"
+      },
+      "average_7d": {
+        "name": "Moyenne quotidienne estimée sur 7 jours"
+      },
+      "average_30d": {
+        "name": "Moyenne quotidienne estimée sur 30 jours"
+      },
+      "previous_month_volume": {
+        "name": "Consommation du mois précédent",
+        "state_attributes": {
+          "partial": {
+            "name": "Historique incomplet"
+          }
+        }
+      },
+      "month_change": {
+        "name": "Évolution mensuelle à durée égale (estimation)",
+        "state_attributes": {
+          "compared_hours": {
+            "name": "Durée comparée (h)"
+          }
+        }
+      },
+      "month_cost": {
+        "name": "Coût variable estimé du mois"
+      },
+      "year_cost": {
+        "name": "Coût variable estimé de l’année"
       }
     },
     "binary_sensor": {
@@ -92,6 +130,9 @@
           },
           "energy_statistic_id": {
             "name": "Identifiant de la statistique Énergie"
+          },
+          "inconsistent_intervals": {
+            "name": "Intervalles incohérents dans l’historique"
           }
         }
       },
@@ -100,8 +141,17 @@
         "state_attributes": {
           "threshold_litres": {
             "name": "Seuil d’alerte (L)"
+          },
+          "per_day": {
+            "name": "Seuil sur 24 h"
+          },
+          "interval_hours": {
+            "name": "Durée du dernier intervalle (h)"
           }
         }
+      },
+      "stale_reading": {
+        "name": "Relevé de plus de 72 h"
       }
     },
     "button": {

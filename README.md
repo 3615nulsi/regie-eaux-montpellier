@@ -2,7 +2,7 @@
 
 Intégration personnalisée pour le portail abonnés de la Régie des eaux de Montpellier Méditerranée Métropole. Elle récupère les relevés du compteur d’eau et importe les volumes à leur date de mesure dans le tableau de bord Énergie. Elle est configurée depuis l’interface de Home Assistant et s’exécute sur Home Assistant OS sans navigateur.
 
-**Version 0.1.7.** L’intégration récupère les relevés chaque jour à 05 h 15, heure de Paris. Elle permet d’ajouter le coût estimé de l’eau au tableau de bord Énergie. La connexion et la récupération des relevés ont été vérifiées sur un compte réel avec une version précédente sur Home Assistant Green et Core 2026.11.x.
+**Version d’essai 0.2.0b2** · Le relevé automatique reste programmé à 05 h 15, heure de Paris. Les nouveaux calculs sont locaux. Consulter le [journal des changements](CHANGELOG.md) pour les effets sur les automatisations.
 
 ## Installation manuelle sur Home Assistant Green
 
@@ -28,14 +28,32 @@ Après installation, ajoutez le contrat dans **Paramètres → Appareils et serv
 | Index du compteur | Index cumulatif affiché à trois décimales en m³. L’index de l’API est en litres. |
 | Consommation du dernier relevé | Volume publié pour l’intervalle qui se termine à la date du dernier relevé, en L. Si le volume manque, le capteur est inconnu. |
 | Date du dernier relevé | Date et heure réelles du dernier index. |
-| Moyenne quotidienne | Volume moyen en L par date de mesure comportant un volume, sur l’historique disponible. Un premier intervalle de 18 h compte pour sa valeur publiée, sans extrapolation. |
+| Moyenne quotidienne | Volume total sur les intervalles vérifiables divisé par leur durée cumulée en jours de 24 h. |
+| Durée du dernier intervalle | Heures réellement écoulées entre les deux derniers index. |
+| Dernier intervalle ramené à 24 h | Volume en litres extrapolé sur 24 h au rythme du dernier intervalle. |
+| Moyennes quotidiennes estimées sur 7 et 30 jours | Litres par 24 h sur les 168 ou 720 heures précédant la dernière mesure. Une fenêtre incomplète donne un état inconnu. |
+| Dernière synchronisation réussie | Date du dernier échange réussi avec le portail depuis le chargement, même si les relevés restent identiques. |
+| Relevé de plus de 72 h | Capteur binaire actualisé chaque heure et à la synchronisation, y compris si le portail ne répond plus après le démarrage. Inconnu en l’absence de premier relevé. |
+| Consommation du mois précédent | Volume publié en m³, avec l’attribut `partial` si la période n’est pas intégralement couverte. |
+| Évolution mensuelle à durée égale (estimation) | Variation en pourcentage du volume depuis le début du mois par rapport à la même durée du mois précédent. L’attribut `compared_hours` indique la durée utilisée. |
+| Coût variable estimé du mois et de l’année | Deux capteurs en euros pour les seuls relevés couverts par un tarif actif. Inconnus si la fonction est désactivée ou si aucun volume n’est valorisé. |
 | Consommation du mois | Somme des volumes publiés pour le mois courant à Paris, en m³. |
 | Consommation de l’année | Somme des volumes publiés pour l’année courante à Paris, en m³. |
 | Connexion au portail | Résultat de la dernière synchronisation, heure du dernier relevé et âge. L’attribut `reading_stale` passe à vrai au-delà de 72 h. |
 | Consommation élevée | Passe à « détecté » si la consommation du dernier intervalle dépasse le seuil défini dans les options de l’intégration. Par défaut, le seuil à 0 désactive l’alerte. |
 | Actualiser les relevés | Bouton de synchronisation manuelle soumis au même délai de reprise et à un intervalle minimal de 60 s. |
 
-Pour recevoir une notification lorsque le seuil est franchi, utilisez le capteur **Consommation élevée** comme déclencheur d’une automatisation. Pour évaluer chaque nouveau relevé, déclenchez sur **Date du dernier relevé** et vérifiez le volume en condition. L’alerte suit la fréquence de publication de la Régie et porte sur des volumes relevés, parfois avec jusqu’à 72 h de retard.
+### Choisir le mode de l’alerte
+
+Dans **Configurer**, le seuil est exprimé par relevé comme en 0.1.7. Pour tenir compte de la durée entre les deux derniers index, cocher **Comparer le dernier intervalle sur une base de 24 h**. Par exemple, 900 L en 36 h représentent 600 L par 24 h. À 800 L, seul le mode par relevé déclenche l’alerte. Un seuil de zéro désactive les deux modes. Le réglage reste local et ne modifie aucun service de la Régie. Une alerte de Home Assistant peut déclencher une automatisation. Le retard de publication ne permet pas une détection instantanée des fuites.
+
+### Interpréter les comparaisons
+
+La durée des intervalles est calculée en UTC. Les limites des mois suivent l’heure de Paris. La comparaison part du premier jour de chaque mois à minuit et s’arrête à la durée commune disponible au dernier relevé. Les intervalles à cheval sur une limite sont répartis au prorata, uniquement pour les estimations. Une référence nulle, incomplète ou incohérente donne un état inconnu. La moyenne générale exclut les volumes absents, les durées inconnues et les écarts d’index incohérents. Les volumes nuls restent inclus.
+
+L’attribut `inconsistent_intervals` de la connexion indique le nombre d’intervalles incohérents en cache. Un nouveau lot présentant deux index consécutifs identiques associés au même volume positif est refusé pour éviter un doublon. Le cache antérieur est conservé. Cette protection ne détecte pas toutes les corrections possibles.
+
+Pour la mise à niveau, conserver une sauvegarde et le dossier de la version précédente. Remplacer le dossier de l’intégration sans supprimer son entrée ni les sources Énergie puis redémarrer. Le retour en 0.1.7 utilise le même format de cache. Vérifier les automatisations fondées sur la moyenne quotidienne.
 
 ## Tableau de bord Énergie
 
@@ -54,20 +72,13 @@ Les relevés reçus tardivement reviennent à leur date de mesure. Les nouveaux 
 2. Dans la configuration du tableau de bord **Énergie**, ouvrez votre source d’eau existante puis sélectionnez **Utiliser une entité de suivi des coûts totaux**. Choisissez **Régie des eaux Montpellier · Coût estimé**, avec le même suffixe que votre source d’eau. La source de coût apparaît dès qu’un relevé porte un volume à partir de la date de départ choisie.
 3. Pour modifier le prix, saisissez le nouveau tarif et sa date d’entrée en vigueur dans les options. Choisissez une date future, au plus tôt le lendemain en heure de Paris. Un relevé publié en retard est valorisé au tarif de sa date de mesure. Une correction de volume recalcule les cumuls au tarif applicable à cette même date.
 
-Le tarif par défaut est une moyenne issue de la facture du 20 octobre 2026 (230,90 € TTC de consommation pour 64 m³). Il couvre l’eau potable, l’assainissement et les taxes. L’abonnement fixe de 9,50 € TTC par semestre est exclu. Le tarif marginal peut varier selon les tranches de facturation. Avec le tarif moyen, les 1,372 m³ de l’exemple ci-dessous correspondent à **4,95 €** arrondis au centime.
+Le prix proposé de 3,6078 €/m³ est indicatif. Utiliser un tarif variable adapté au contrat. Le calcul exclut les frais fixes et ne modélise pas les tranches. Si la date d’effet du premier tarif ou le début de l’historique tombe en cours d’année, le montant de l’année est partiel.
 
 La désactivation suspend les nouveaux imports de coûts. Les statistiques déjà enregistrées et les tarifs sont conservés. Retirez la source de coût du tableau de bord si vous souhaitez masquer les montants. La réactivation reprend l’historique disponible avec les dates et tarifs enregistrés.
 
-### Résultat de référence
+### Exemple de calcul
 
-| Date de mesure | Index | Volume |
-| --- | ---: | ---: |
-| 16 novembre 2026 à 18 h | 483,466 m³ | Absent |
-| 17 novembre 2026 à 12 h | 483,895 m³ | 429 L |
-| 18 novembre 2026 à 12 h | 484,305 m³ | 410 L |
-| 19 novembre 2026 à 12 h | 484,838 m³ | 533 L |
-
-Le cumul des trois intervalles est de **1,372 m³**. La moyenne des dates ayant un volume est de **457,3 L**. Le 16 novembre fournit l’index de départ.
+Une consommation de 300 L en 12 h suivie de 600 L en 36 h représente 900 L en 48 h. La moyenne est donc de 450 L par 24 h. Avec un tarif constant de 4 €/m³, le coût estimé de ces volumes est de 3,60 €.
 
 ## Synchronisation et dépannage
 
