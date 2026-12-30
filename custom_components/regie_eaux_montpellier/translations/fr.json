@@ -37,14 +37,16 @@
   "options": {
     "step": {
       "init": {
-        "title": "Alertes et coût de l’eau",
-        "description": "Saisissez 0 L pour désactiver l’alerte de consommation. Le coût estimé couvre la part variable TTC. Le premier tarif s’applique à partir de la date choisie. Pour changer le montant, choisissez une date future. Par défaut, le seuil porte sur le volume brut du dernier relevé. Le mode 24 h compare ce volume ramené à 24 h selon la durée réelle. Ce réglage reste local à Home Assistant.",
+        "title": "Alertes, coût et contrat",
+        "description": "Saisissez 0 L pour désactiver l’alerte de consommation. Le coût estimé couvre la part variable TTC. Le premier tarif s’applique à partir de la date choisie. Pour changer le montant, choisissez une date future. Par défaut, le seuil porte sur le volume brut du dernier relevé. Le mode 24 h compare ce volume ramené à 24 h selon la durée réelle. Ce réglage reste local à Home Assistant. Le suivi facultatif du contrat enregistre des données financières dans Home Assistant et son historique.",
         "data": {
           "alert_threshold": "Seuil d’alerte (L)",
           "cost_enabled": "Activer le coût estimé",
           "price_per_m3": "Tarif variable TTC",
           "tariff_effective_from": "Date d’entrée en vigueur du tarif",
-          "alert_per_day": "Comparer le dernier intervalle sur une base de 24 h"
+          "alert_per_day": "Comparer le dernier intervalle sur une base de 24 h",
+          "billing_enabled": "Activer le suivi de facturation",
+          "debits_enabled": "Activer le suivi des prélèvements"
         }
       }
     },
@@ -110,6 +112,33 @@
       },
       "year_cost": {
         "name": "Coût variable estimé de l’année"
+      },
+      "account_balance": {
+        "name": "Solde du contrat"
+      },
+      "invoice_total": {
+        "name": "Dernière facture TTC"
+      },
+      "invoice_date": {
+        "name": "Date de la dernière facture"
+      },
+      "invoice_due": {
+        "name": "Reste dû sur la dernière facture"
+      },
+      "payment_total": {
+        "name": "Dernier paiement"
+      },
+      "payment_date": {
+        "name": "Date du dernier paiement"
+      },
+      "invoice_month": {
+        "name": "Mois prévu de la prochaine facture"
+      },
+      "debit_total": {
+        "name": "Prochain prélèvement prévu"
+      },
+      "debit_date": {
+        "name": "Date du prochain prélèvement"
       }
     },
     "binary_sensor": {

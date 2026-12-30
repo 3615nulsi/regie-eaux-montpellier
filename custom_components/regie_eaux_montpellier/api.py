@@ -302,3 +302,17 @@ class MontpellierClient:
             return parse_readings(response.body, contract)
         except InvalidReadings as err:
             raise ProtocolError(str(err)) from None
+
+    async def fetch_summary(self, contract: str, source: str) -> object:
+        """Reuse the working meter session. Never reauthenticate for optional data."""
+        from .billing import PATHS, unpack
+
+        if not self._token:
+            raise ProtocolError("No active meter session")
+        path = "/webapi/" + PATHS[source] + "/" + quote(contract, safe="")
+        response = await self._transport.request(
+            "GET", path, headers={"Token": self._token, "ConversationId": _conversation_id()},
+            read_text=True,
+        )
+        _check_status(response, step="Contract summary")
+        return unpack(response.body)

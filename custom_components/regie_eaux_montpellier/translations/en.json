@@ -37,14 +37,16 @@
   "options": {
     "step": {
       "init": {
-        "title": "Water alerts and costs",
-        "description": "Enter 0 L to disable the consumption alert. The estimate covers variable costs including taxes. The initial rate applies from the selected date. To change the rate, choose a future date. The default threshold uses the last raw volume. The 24 h option scales it by the actual elapsed time. This setting only affects Home Assistant.",
+        "title": "Alerts, cost and contract",
+        "description": "Enter 0 L to disable the consumption alert. The estimate covers variable costs including taxes. The initial rate applies from the selected date. To change the rate, choose a future date. The default threshold uses the last raw volume. The 24 h option scales it by the actual elapsed time. This setting only affects Home Assistant. Optional contract tracking stores financial data in Home Assistant and its history.",
         "data": {
           "alert_threshold": "Alert threshold (L)",
           "cost_enabled": "Enable estimated costs",
           "price_per_m3": "Variable price including taxes",
           "tariff_effective_from": "Rate effective date",
-          "alert_per_day": "Scale the latest interval to 24 h for the alert"
+          "alert_per_day": "Scale the latest interval to 24 h for the alert",
+          "billing_enabled": "Enable billing information",
+          "debits_enabled": "Enable scheduled debits"
         }
       }
     },
@@ -110,6 +112,33 @@
       },
       "year_cost": {
         "name": "Estimated yearly variable cost"
+      },
+      "account_balance": {
+        "name": "Contract balance"
+      },
+      "invoice_total": {
+        "name": "Last invoice including tax"
+      },
+      "invoice_date": {
+        "name": "Last invoice date"
+      },
+      "invoice_due": {
+        "name": "Outstanding on last invoice"
+      },
+      "payment_total": {
+        "name": "Last payment"
+      },
+      "payment_date": {
+        "name": "Last payment date"
+      },
+      "invoice_month": {
+        "name": "Expected invoice month"
+      },
+      "debit_total": {
+        "name": "Next scheduled debit"
+      },
+      "debit_date": {
+        "name": "Next debit date"
       }
     },
     "binary_sensor": {

@@ -385,3 +385,46 @@ async def test_duplicate_rejection_preserves_cache_and_statistics(hass, recorder
         assert coordinator.latest.volume_litres == 0
         result = await recorded_hours(hass, coordinator.statistic_id)
         assert result[-1]["sum"] == original[-1]["sum"]
+
+
+async def test_contract_summary_opt_in(hass, recorder_mock, portal):
+    """No traffic by default, independent failures, persistence and removal."""
+    entry = await add_contract(hass)
+    coord = entry.runtime_data
+    before = portal["request_count"]
+    assert coord.summary.cache == {}
+    data = {
+        "balance": "-8,23",
+        "invoice": {"dateFacture": "2025-03-02", "montantTTCFacture": 6, "soldeFactureClient": 0},
+        "payment": {"numeroContrat": "OTHER"},
+        "forecast": "Mai 2028",
+        "schedule": [{"dateEcheance": "2099-12-30", "montant": 15}],
+    }
+    with patch.object(coord._client, "fetch_summary", new=AsyncMock(
+        side_effect=lambda contract, source: data[source]
+    )) as fetch:
+        flow = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(flow["flow_id"], {
+            CONF_ALERT_THRESHOLD: 0, CONF_COST_ENABLED: False, "price_per_m3": 3.0,
+            "tariff_effective_from": "2025-01-01", "billing_enabled": True, "debits_enabled": True,
+        })
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done()
+        assert fetch.await_count == 5
+        assert portal["request_count"] == before
+        assert entity_state(hass, entry, "sensor", "invoice_date").state == "2025-03-02"
+        assert float(entity_state(hass, entry, "sensor", "invoice_due").state) == 0
+        assert float(entity_state(hass, entry, "sensor", "account_balance").state) == -8.23
+        assert entity_state(hass, entry, "sensor", "payment_date").state == "unknown"
+        assert entity_state(hass, entry, "sensor", "invoice_month").state == "Mai 2028"
+        assert entity_state(hass, entry, "sensor", "debit_date").state == "2099-12-30"
+        assert entity_state(hass, entry, "binary_sensor", "portal_status").state == "on"
+        await coord.summary.update()
+        assert fetch.await_count == 5
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert float(entity_state(hass, entry, "sensor", "account_balance").state) == -8.23
+    hass.config_entries.async_update_entry(entry, options={})
+    await hass.async_block_till_done()
+    assert entry.runtime_data.summary.cache == {}
+    assert entity_state(hass, entry, "sensor", "account_balance").state == "unavailable"

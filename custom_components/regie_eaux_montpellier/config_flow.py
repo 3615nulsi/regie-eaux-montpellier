@@ -34,6 +34,7 @@ from .api import (
     ProtocolError,
     TemporaryError,
 )
+from .billing import BILLING, DEBITS
 from .const import (
     CONF_ALERT_PER_DAY,
     CONF_ALERT_THRESHOLD,
@@ -186,6 +187,7 @@ class WaterOptionsFlow(OptionsFlow):
         if user_input is not None:
             updated = {
                 **options,
+                **{k: user_input.get(k, options.get(k, False)) for k in (BILLING, DEBITS)},
                 CONF_ALERT_PER_DAY: user_input.get(
                     CONF_ALERT_PER_DAY, options.get(CONF_ALERT_PER_DAY, False)
                 ),
@@ -253,6 +255,11 @@ class WaterOptionsFlow(OptionsFlow):
                     vol.Required(
                         _EFFECTIVE_DATE_FIELD, default=defaults[_EFFECTIVE_DATE_FIELD]
                     ): DateSelector(),
+                    **{
+                        vol.Required(key, default=defaults.get(key, options.get(key, False))):
+                            BooleanSelector()
+                        for key in (BILLING, DEBITS)
+                    },
                 }
             ),
             errors=errors,

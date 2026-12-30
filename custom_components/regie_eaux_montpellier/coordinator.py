@@ -18,6 +18,7 @@ from homeassistant.util import dt as dt_util
 
 from .api import InvalidAuth, MontpellierClient, PortalError, TemporaryError
 from .const import CONF_CONTRACT, CONF_COST_ENABLED, CONF_TARIFFS, DOMAIN, NAME
+from .contract import ContractSummary
 from .history import PARIS, Reading, decode_history, encode_history, hourly_totals, merge_readings
 from .http import PortalTransport
 from .intervals import suspected_duplicate
@@ -49,6 +50,7 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
         self._client = MontpellierClient(
             transport, entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD]
         )
+        self.summary = ContractSummary(self, self._client, self._contract)
         self._store: Store[dict] = Store(
             hass, 1, f"{DOMAIN}.{contract_key}", private=True, atomic_writes=True
         )
@@ -200,6 +202,7 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
 
         self.async_publish_costs()
         self.last_sync = dt_util.utcnow()
+        self.summary.schedule()
         return self._readings
 
 

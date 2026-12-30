@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from homeassistant.components.sensor import (
@@ -14,6 +14,7 @@ from homeassistant.const import PERCENTAGE, UnitOfTime, UnitOfVolume
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .billing import FIELDS
 from .coordinator import WaterConfigEntry, WaterCoordinator
 from .entity import WaterEntity
 from .history import PARIS, summarize
@@ -108,7 +109,18 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: WaterConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     """Add the reading sensors."""
-    async_add_entities(WaterSensor(entry.runtime_data, description) for description in SENSORS)
+    coordinator = entry.runtime_data
+    async_add_entities(WaterSensor(coordinator, description) for description in SENSORS)
+    added = set()
+
+    def add_optional():
+        for source, keys in FIELDS.items():
+            if source not in added and coordinator.summary.active(source):
+                added.add(source)
+                async_add_entities([ContractSensor(coordinator, source, key) for key in keys])
+
+    add_optional()
+    entry.async_on_unload(coordinator.async_add_listener(add_optional))
 
 
 class WaterSensor(WaterEntity, SensorEntity):
@@ -172,3 +184,43 @@ class WaterSensor(WaterEntity, SensorEntity):
             "month_volume": summary.month_m3,
             "year_volume": summary.year_m3,
         }[key]
+
+
+class ContractSensor(WaterEntity, SensorEntity):
+    """Optional snapshots. Do not feed billing amounts into Energy."""
+
+    def __init__(self, coordinator, source, key):
+        super().__init__(coordinator, key)
+        self.source = source
+        self.key = key
+        if key.endswith("_date"):
+            self._attr_device_class = SensorDeviceClass.DATE
+        elif key != "invoice_month":
+            self._attr_device_class = SensorDeviceClass.MONETARY
+            self._attr_native_unit_of_measurement = "EUR"
+            self._attr_suggested_display_precision = 2
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        if self.source == "schedule":
+            self._track_hourly_state()
+
+    @property
+    def available(self):
+        return self.coordinator.summary.active(self.source)
+
+    @property
+    def native_value(self):
+        value = self.coordinator.summary.value(self.source, self.key)
+        if value is None or self.key == "invoice_month":
+            return value
+        if self.key.endswith("_date"):
+            return date.fromisoformat(value)
+        return Decimal(value)
+
+    @property
+    def extra_state_attributes(self):
+        record = self.coordinator.summary.cache.get(self.source, {})
+        if self.available and record.get("ok"):
+            return {"last_success": record["fetched"]}
+        return None
