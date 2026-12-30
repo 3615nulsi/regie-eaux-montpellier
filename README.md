@@ -2,22 +2,25 @@
 
 Intégration personnalisée pour le portail abonnés de la Régie des eaux de Montpellier Méditerranée Métropole. Elle récupère les relevés du compteur d’eau et importe les volumes à leur date de mesure dans le tableau de bord Énergie. Elle est configurée depuis l’interface de Home Assistant et s’exécute sur Home Assistant OS sans navigateur.
 
-**Version 0.3.0b1 · bêta** · La relève reste programmée à 05 h 15 en heure de Paris. Les options de contrat sont désactivées par défaut. La mise à jour conserve les identifiants des entités et les statistiques Énergie.
+**Version 0.3.0** · La relève reste programmée à 05 h 15 en heure de Paris. Les options de contrat sont désactivées par défaut. La mise à jour conserve les identifiants des entités et les statistiques Énergie.
 
 ## Suivi du contrat
 
-Dans **Configurer**, deux options indépendantes activent les lectures du contrat. Le compteur fonctionne sans elles.
+Dans **Configurer**, trois options indépendantes activent les lectures du contrat. Le compteur fonctionne sans elles.
 
 - **Facturation** ajoute le solde signé, le montant TTC et la date de la dernière facture, le montant et la date du dernier paiement et le mois prévisionnel de facturation. Un capteur supplémentaire apparaît uniquement si la Régie communique explicitement le reste dû sur la facture, y compris un zéro. Un solde positif correspond à un crédit et un solde négatif à une somme exigible. Ne pas additionner le solde et le dernier paiement.
 - **Prélèvements** ajoute la date et le montant TTC de la prochaine échéance prévue. Le jour du prélèvement reste inclus tant que son exécution n’est pas confirmée. La date change localement à minuit en heure de Paris. Une échéance prévue ne prouve pas qu’un règlement a eu lieu.
+- **Informations de consommation de la Régie** ajoute la moyenne officielle en litres par jour et sa période, le seuil et l’état du service d’alerte ainsi que la nature du dernier relevé. Ces valeurs sont indépendantes des moyennes et alertes locales. Un service actif indique une souscription, même si la consommation reste sous le seuil. La consultation ne modifie aucun réglage sur le portail.
 
-Les lectures réutilisent la session du compteur. Compter quatre demandes par cycle quotidien pour la facturation et une par semaine pour l’échéancier, avec renouvellement après la dernière date connue. Une première activation peut déclencher ces lectures immédiatement. Les actualisations du compteur dans le même cycle ne répètent pas les lectures réussies. Une erreur peut rendre la valeur inconnue. Vérifiez la date de dernière réussite dans l’attribut `last_success` si le portail est indisponible.
+La nature du relevé est lue dans le graphique journalier. Le rapprochement exige le même jour à Paris et le même index. Si plusieurs lignes correspondent, seule une correspondance horaire exacte et unique permet de les départager. Une valeur absente ou ambiguë reste inconnue.
+
+Les lectures réutilisent la session du compteur. Compter quatre demandes par cycle quotidien pour la facturation et une par semaine pour l’échéancier, avec renouvellement après la dernière date connue. Les informations complémentaires utilisent trois lectures par cycle quotidien. Le graphique est relu si le dernier index ou son horodatage change. Une première activation peut déclencher ces lectures immédiatement. Les actualisations du compteur dans le même cycle réutilisent les autres lectures réussies. Une erreur peut rendre la valeur inconnue. Vérifiez la date de dernière réussite dans l’attribut `last_success` si le portail est indisponible.
 
 Home Assistant conserve les données financières dans son historique et un cache privé local. La désactivation efface la partie correspondante du cache et rend indisponibles les entités déjà créées. Elle ne supprime pas l’historique de Recorder. Les réponses complètes ne sont pas enregistrées. Les montants ne sont pas importés dans Énergie.
 
 ### Vérification facultative sur ordinateur
 
-Depuis la racine du dépôt, lancez `python3 -m tools.check_billing` dans un terminal privé. Entrez les identifiants et le numéro de contrat dans les invites masquées. Le script affiche uniquement la disponibilité des champs ou des indications de format. Il ne valide pas les montants par comparaison avec une facture.
+Depuis la racine du dépôt, lancez `python3 -m tools.check_billing` pour le contrat ou `python3 -m tools.check_water` pour les informations de consommation dans un terminal privé. Entrez les identifiants et le numéro de contrat dans les invites masquées. Le script affiche uniquement la disponibilité des champs ou des indications de format. Il ne valide pas les montants par comparaison avec une facture.
 
 ## Installation manuelle sur Home Assistant Green
 

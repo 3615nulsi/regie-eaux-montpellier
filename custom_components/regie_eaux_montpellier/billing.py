@@ -13,6 +13,7 @@ PATHS = {
     "payment": "TableauDeBord/dernierReglement",
     "forecast": "TableauDeBord/moisPrevisionProchaineFacture",
     "schedule": "Prelevement/listeEcheanciers",
+    "average": "TableauDeBord/derniereStatistiqueConsommation",
 }
 
 
@@ -32,7 +33,11 @@ def unpack(text):
 
 BILLING = "billing_enabled"
 DEBITS = "debits_enabled"
+PROVIDER = "provider_enabled"
 FIELDS = {
+    "reading_kind": ("reading_kind",),
+    "average": ("provider_average",),
+    "alerts": ("provider_threshold",),
     "balance": ("account_balance",),
     "invoice": ("invoice_total", "invoice_date", "invoice_due"),
     "payment": ("payment_total", "payment_date"),
@@ -43,6 +48,8 @@ MONTHS = "janvier février mars avril mai juin juillet août septembre octobre n
 
 
 def enabled(options, source):
+    if source in ("average", "alerts", "reading_kind"):
+        return options.get(PROVIDER, False)
     return options.get(DEBITS if source == "schedule" else BILLING, False)
 
 
@@ -77,6 +84,36 @@ def normalize(source, payload, contract):
     """Keep only validated local dates and decimal amounts in the private cache."""
     if payload is None or payload == [] or payload == "":
         return {}
+    if source == "average":
+        verify(payload, contract)
+        average = Decimal(str(payload.get("moyenneJour")))
+        if not average.is_finite() or not 0 <= average <= 1000000:
+            raise ValueError("Invalid daily consumption")
+        start, end = day(payload.get("du")), day(payload.get("au"))
+        if start > end:
+            raise ValueError("Inverted period")
+        return {"provider_average": str(average * 1000), "period_start": start, "period_end": end}
+    if source == "alerts":
+        if not isinstance(payload, list):
+            raise ValueError("Invalid alert list")
+        for row in payload:
+            verify(row, contract)
+            if not isinstance(row.get("codeTypeAlarme"), str):
+                raise ValueError("Unidentified service")
+        ac = [r for r in payload if r["codeTypeAlarme"] == "AC"]
+        if not ac:
+            return {"provider_alert": False}
+        if len(ac) != 1:
+            raise ValueError("Ambiguous alert")
+        status = ac[0].get("statutAlerte")
+        result = {"provider_alert": {"ACTIVE": True, "DESACTIVE": False}.get(status)}
+        threshold = ac[0].get("valeurSeuilEnLitre")
+        if threshold is not None:
+            litres = Decimal(str(threshold))
+            if not litres.is_finite() or not 0 <= litres <= 1000000000:
+                raise ValueError("Invalid threshold")
+            result["provider_threshold"] = str(litres)
+        return result
     if source == "balance":
         return {"account_balance": money(payload)}
     if source == "forecast":

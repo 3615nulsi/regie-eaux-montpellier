@@ -84,3 +84,51 @@ class TransportTests(IsolatedAsyncioTestCase):
             self.assertTrue(call.args[1].endswith("/TEST"))
             self.assertTrue(call.kwargs["read_text"])
             self.assertEqual(call.kwargs["headers"]["Token"], "test-session")
+
+
+class ProviderTests(TestCase):
+    def test_daily_average(self):
+        row = dict(du="2025-03-01", au="2025-03-30", moyenneJour=0.312)
+        self.assertEqual(normalize("average", row, "TEST"),
+                         {"provider_average":"312.000", "period_start":"2025-03-01",
+                          "period_end":"2025-03-30"})
+        for bad in (dict(du="2026-03-01"), dict(moyenneJour=-0.5), dict(numeroContrat="OTHER")):
+            with self.assertRaises(ValueError):
+                normalize("average", row | bad, "TEST")
+
+    def test_service_is_not_local_alarm(self):
+        ac = dict(codeTypeAlarme="AC", statutAlerte="ACTIVE", valeurSeuilEnLitre=700, adresseMail="ignored")
+        other = dict(codeTypeAlarme="AF", valeurSeuilEnLitre=1)
+        self.assertEqual(normalize("alerts", [other, ac], "TEST"),
+                         {"provider_alert":True, "provider_threshold":"700"})
+        self.assertEqual(normalize("alerts", [other], "TEST"), {"provider_alert":False})
+        self.assertFalse(normalize("alerts", [ac | dict(statutAlerte="DESACTIVE")], "TEST")["provider_alert"])
+        self.assertIsNone(normalize("alerts", [ac | dict(statutAlerte="?")], "TEST")["provider_alert"])
+        for missing in ([],None):
+            self.assertEqual(normalize("alerts", missing, "TEST"), {})
+        for bad in ([{}], [ac,ac], [ac | dict(numeroContratAbonnement="OTHER")]):
+            with self.assertRaises(ValueError):
+                normalize("alerts", bad, "TEST")
+
+    def test_graph_matching(self):
+        from datetime import datetime
+        from custom_components.regie_eaux_montpellier.history import Reading, reading_kind
+
+        row = dict(dateReleve="2025-03-30T12:00:00+02:00", valeurIndex=850, typeAgregat="Réel")
+        reading = Reading(datetime.fromisoformat("2025-03-30T10:00:00Z"), 850, 150)
+        def label(*rows):
+            return reading_kind({"consommations":list(rows)}, reading, "TEST")
+
+        self.assertEqual(label(row), "actual")
+        estimated = row | dict(typeAgregat="Estime")
+        self.assertEqual(label(estimated), "estimated")
+        self.assertIsNone(label(estimated, row))
+        self.assertIsNone(label(row | dict(valeurIndex=851)))
+        midnight = row | dict(dateReleve="2025-03-30T00:00:00+01:00")
+        self.assertEqual(label(midnight), "actual")
+        self.assertEqual(label(row | dict(dateReleve="2025-03-29T23:00:00Z")), "actual")
+        self.assertIsNone(label(row | dict(dateReleve="2025-03-29T12:00:00+01:00")))
+        self.assertIsNone(label(midnight, row | dict(dateReleve="2025-03-30T13:00:00+02:00")))
+        self.assertIsNone(label(row | dict(valeurIndex=None)))
+        self.assertIsNone(label(row | dict(typeAgregat=1)))
+        self.assertIsNone(label(row | dict(numeroContrat="OTHER")))

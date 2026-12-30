@@ -33,6 +33,37 @@ async def async_setup_entry(
     )
 
 
+    added = False
+
+    def add_service():
+        nonlocal added
+        if not added and coordinator.summary.active("alerts"):
+            added = True
+            async_add_entities([ProviderAlert(coordinator, "provider_alert")])
+
+    add_service()
+    entry.async_on_unload(coordinator.async_add_listener(add_service))
+
+
+class ProviderAlert(WaterEntity, BinarySensorEntity):
+    """Subscription to the supplier alert service, independent of local alarms."""
+
+    @property
+    def available(self):
+        return self.coordinator.summary.active("alerts")
+
+    @property
+    def is_on(self):
+        return self.coordinator.summary.value("alerts", "provider_alert")
+
+    @property
+    def extra_state_attributes(self):
+        record = self.coordinator.summary.cache.get("alerts", {})
+        if self.available and record.get("ok"):
+            return {"last_success": record["fetched"]}
+        return None
+
+
 class PortalStatus(WaterEntity, BinarySensorEntity):
     """Report result of the last request, independently of reading age."""
 

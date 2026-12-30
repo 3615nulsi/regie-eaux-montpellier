@@ -46,7 +46,8 @@
           "tariff_effective_from": "Rate effective date",
           "alert_per_day": "Scale the latest interval to 24 h for the alert",
           "billing_enabled": "Enable billing information",
-          "debits_enabled": "Enable scheduled debits"
+          "debits_enabled": "Enable scheduled debits",
+          "provider_enabled": "Show supplier consumption information"
         }
       }
     },
@@ -139,6 +140,27 @@
       },
       "debit_date": {
         "name": "Next debit date"
+      },
+      "provider_average": {
+        "name": "Supplier daily average",
+        "state_attributes": {
+          "period_start": {
+            "name": "Period start"
+          },
+          "period_end": {
+            "name": "Period end"
+          }
+        }
+      },
+      "provider_threshold": {
+        "name": "Supplier consumption threshold"
+      },
+      "reading_kind": {
+        "name": "Last reading type",
+        "state": {
+          "actual": "Actual",
+          "estimated": "Estimated"
+        }
       }
     },
     "binary_sensor": {
@@ -181,6 +203,9 @@
       },
       "stale_reading": {
         "name": "Reading older than 72 h"
+      },
+      "provider_alert": {
+        "name": "Supplier consumption alert service"
       }
     },
     "button": {

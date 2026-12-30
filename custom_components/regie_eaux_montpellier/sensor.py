@@ -202,7 +202,13 @@ class ContractSensor(WaterEntity, SensorEntity):
         super().__init__(coordinator, key)
         self.source = source
         self.key = key
-        if key.endswith("_date"):
+        if key == "reading_kind":
+            self._attr_device_class = SensorDeviceClass.ENUM
+            self._attr_options = ["actual", "estimated"]
+        elif key in ("provider_average", "provider_threshold"):
+            self._attr_native_unit_of_measurement = "L/d" if key == "provider_average" else "L"
+            self._attr_suggested_display_precision = 1 if key == "provider_average" else 0
+        elif key.endswith("_date"):
             self._attr_device_class = SensorDeviceClass.DATE
         elif key != "invoice_month":
             self._attr_device_class = SensorDeviceClass.MONETARY
@@ -221,7 +227,7 @@ class ContractSensor(WaterEntity, SensorEntity):
     @property
     def native_value(self):
         value = self.coordinator.summary.value(self.source, self.key)
-        if value is None or self.key == "invoice_month":
+        if value is None or self.key in ("invoice_month", "reading_kind"):
             return value
         if self.key.endswith("_date"):
             return date.fromisoformat(value)
@@ -231,5 +237,9 @@ class ContractSensor(WaterEntity, SensorEntity):
     def extra_state_attributes(self):
         record = self.coordinator.summary.cache.get(self.source, {})
         if self.available and record.get("ok"):
-            return {"last_success": record["fetched"]}
+            attributes = {"last_success": record["fetched"]}
+            if self.source == "average" and record["values"]:
+                for key in ("period_start", "period_end"):
+                    attributes[key] = record["values"][key]
+            return attributes
         return None

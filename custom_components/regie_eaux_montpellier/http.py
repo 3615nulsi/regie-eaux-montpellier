@@ -57,7 +57,7 @@ class PortalTransport:
         path: str,
         *,
         headers: dict[str, str] | None = None,
-        json: dict[str, str] | None = None,
+        json: dict[str, object] | None = None,
         read_text: bool = False,
     ) -> Response:
         """Send a bounded request without following redirects."""

@@ -175,3 +175,37 @@ def hourly_totals(readings: tuple[Reading, ...]) -> list[HourlyTotal]:
         total += by_hour[hour]
         result.append(HourlyTotal(hour, total))
     return result
+
+
+def reading_kind(payload: object, latest: Reading, contract: str) -> str | None:
+    """Only accept unambiguous labels from the right date and contract."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("consommations"), list):
+        return None
+    labels = {"reel": "actual", "réel": "actual", "estime": "estimated", "estimé": "estimated"}
+    matches = []
+    exact = []
+    for row in payload["consommations"]:
+        if not isinstance(row, dict):
+            return None
+        for key in ("numeroContrat", "numeroContratAbonnement"):
+            if key in row and str(row[key]) != contract:
+                return None
+        raw = row.get("dateReleve")
+        if not isinstance(raw, str):
+            return None
+        try:
+            stamp = datetime.fromisoformat(raw)
+        except ValueError:
+            return None
+        local = stamp.astimezone(PARIS) if stamp.tzinfo else stamp.replace(tzinfo=PARIS)
+        if local.date() != latest.day or row.get("valeurIndex") is None:
+            continue
+        if _whole_litres(row["valeurIndex"]) != latest.index_litres:
+            continue
+        label = labels.get(str(row.get("typeAgregat")).strip().casefold())
+        matches.append(label)
+        if stamp.tzinfo and stamp.astimezone(UTC) == latest.measured_at:
+            exact.append(label)
+    # A daily chart may label the day at midnight instead of the meter time.
+    candidates = exact or matches
+    return candidates[0] if len(candidates) == 1 else None

@@ -8,7 +8,7 @@ from getpass import getpass
 from sys import stdin
 
 from .check_portal import MontpellierClient, PortalError, TerminalTransport
-from custom_components.regie_eaux_montpellier.billing import PATHS, FIELDS, normalize, snapshot
+from custom_components.regie_eaux_montpellier.billing import FIELDS, normalize, snapshot
 
 
 def describe(value):
@@ -34,7 +34,7 @@ async def check():
     client = MontpellierClient(TerminalTransport(), user, password)
     try:
         await client.fetch_readings(contract)
-        for key in PATHS:
+        for key in ("balance", "invoice", "payment", "forecast", "schedule"):
             try:
                 payload = await client.fetch_summary(contract, key)
             except PortalError as exc:

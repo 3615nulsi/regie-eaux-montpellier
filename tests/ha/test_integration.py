@@ -448,3 +448,33 @@ async def test_contract_omits_missing_due_and_respects_backoff(hass, recorder_mo
         for key in ("invoice_due", "debit_date", "debit_total"):
             assert registry.async_get_entity_id("sensor", DOMAIN, f"{entry.unique_id}_{key}") is None
         assert entity_state(hass, entry, "binary_sensor", "portal_status").state == "on"
+
+
+async def test_provider_option_separate_from_billing(hass, recorder_mock, portal):
+    entry = await add_contract(hass)
+    coord = entry.runtime_data
+    responses = {
+        "average": {"moyenneJour": 0.245, "du": "2025-03-01", "au": "2025-03-30"},
+        "alerts": [{"codeTypeAlarme":"AC","statutAlerte":"ACTIVE","valeurSeuilEnLitre":650,"adresseMail":"ignored"}],
+    }
+    with patch.object(coord._client, "fetch_summary", new=AsyncMock(
+        side_effect=lambda contract, source: responses[source]
+    )) as fetch, patch.object(coord._client, "fetch_kind", new=AsyncMock(return_value="actual")) as kind:
+        hass.config_entries.async_update_entry(entry, options={"provider_enabled": True, CONF_ALERT_THRESHOLD: 950})
+        await hass.async_block_till_done()
+        assert fetch.await_count == 2
+        average = entity_state(hass, entry, "sensor", "provider_average")
+        assert float(average.state) == 245
+        assert average.attributes["period_end"] == "2025-03-30"
+        assert float(entity_state(hass, entry, "sensor", "provider_threshold").state) == 650
+        assert entity_state(hass, entry, "binary_sensor", "provider_alert").state == "on"
+        assert entity_state(hass, entry, "binary_sensor", "consumption_alert").attributes["threshold_litres"] == 950
+        assert entity_state(hass, entry, "sensor", "reading_kind").state == "actual"
+        assert "ignored" not in repr(coord.summary.cache)
+        await coord.summary.update()
+        assert fetch.await_count == 2
+        assert kind.await_count == 1
+        hass.config_entries.async_update_entry(entry, options={})
+        await hass.async_block_till_done()
+        assert not coord.summary.cache
+        assert entity_state(hass, entry, "binary_sensor", "provider_alert").state == "unavailable"

@@ -79,12 +79,12 @@ class Transport(Protocol):
         path: str,
         *,
         headers: dict[str, str] | None = None,
-        json: dict[str, str] | None = None,
+        json: dict[str, object] | None = None,
         read_text: bool = False,
     ) -> Response: ...
 
 
-def encode_json(payload: dict[str, str]) -> bytes:
+def encode_json(payload: dict[str, object]) -> bytes:
     """Encode an API request using the portal's compact UTF-8 JSON format."""
     return dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
@@ -303,12 +303,35 @@ class MontpellierClient:
         except InvalidReadings as err:
             raise ProtocolError(str(err)) from None
 
+    async def fetch_kind(self, contract: str, latest: Reading) -> str | None:
+        """Match a daily chart label to the exact meter reading, never guess numeric codes."""
+        from datetime import timedelta
+        from .history import PARIS, reading_kind
+
+        if not self._token:
+            raise ProtocolError("No active meter session")
+        start = datetime.combine(latest.day, datetime.min.time(), PARIS)
+        stop = start + timedelta(days=1, seconds=-1)
+        path = ("/webapi/Consommation/listeConsommationsInstanceAlerteChart/"
+                f"{quote(contract, safe='')}/{int(start.timestamp())}/{int(stop.timestamp())}/JOURNEE/true")
+        response = await self._read(path)
+        _check_status(response, step="Reading type")
+        return reading_kind(response.body, latest, contract)
+
     async def fetch_summary(self, contract: str, source: str) -> object:
         """Reuse the working meter session. Never reauthenticate for optional data."""
         from .billing import PATHS, unpack
 
         if not self._token:
             raise ProtocolError("No active meter session")
+        if source == "alerts":
+            response = await self._transport.request(
+                "POST", "/webapi/Alerte/listeAlertes",
+                headers={"Token": self._token, "ConversationId": _conversation_id()},
+                json={"alerte": {"numeroContratAbonnement": contract}},
+            )
+            _check_status(response, step="Alert list")
+            return response.body
         path = "/webapi/" + PATHS[source] + "/" + quote(contract, safe="")
         response = await self._transport.request(
             "GET", path, headers={"Token": self._token, "ConversationId": _conversation_id()},

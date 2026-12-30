@@ -1,11 +1,12 @@
 # Journal des changements
 
-## 0.3.0b1 · Bêta
+## 0.3.0 · 30 décembre 2026
 
 - Suivi facultatif du solde, de la dernière facture, du dernier paiement et du mois de facturation prévu.
 - Date et montant de la prochaine échéance avec une option indépendante.
 - Cache local privé et lecture en arrière-plan après la synchronisation du compteur.
-- Outil local de contrôle des champs sans affichage des valeurs du contrat.
+- Moyenne officielle, seuil et état du service d’alerte de la Régie, nature du dernier relevé.
+- Outils locaux de contrôle des champs sans affichage des valeurs du contrat.
 
 ## 0.2.0 · 29 décembre 2026
 

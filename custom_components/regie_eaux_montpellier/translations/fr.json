@@ -46,7 +46,8 @@
           "tariff_effective_from": "Date d’entrée en vigueur du tarif",
           "alert_per_day": "Comparer le dernier intervalle sur une base de 24 h",
           "billing_enabled": "Activer le suivi de facturation",
-          "debits_enabled": "Activer le suivi des prélèvements"
+          "debits_enabled": "Activer le suivi des prélèvements",
+          "provider_enabled": "Afficher les informations de consommation de la Régie"
         }
       }
     },
@@ -139,6 +140,27 @@
       },
       "debit_date": {
         "name": "Date du prochain prélèvement"
+      },
+      "provider_average": {
+        "name": "Moyenne quotidienne de la Régie",
+        "state_attributes": {
+          "period_start": {
+            "name": "Début de la période"
+          },
+          "period_end": {
+            "name": "Fin de la période"
+          }
+        }
+      },
+      "provider_threshold": {
+        "name": "Seuil de consommation de la Régie"
+      },
+      "reading_kind": {
+        "name": "Nature du dernier relevé",
+        "state": {
+          "actual": "Réel",
+          "estimated": "Estimé"
+        }
       }
     },
     "binary_sensor": {
@@ -181,6 +203,9 @@
       },
       "stale_reading": {
         "name": "Relevé de plus de 72 h"
+      },
+      "provider_alert": {
+        "name": "Service d’alerte de consommation de la Régie"
       }
     },
     "button": {

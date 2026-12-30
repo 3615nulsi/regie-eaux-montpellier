@@ -30,12 +30,20 @@ class ContractSummary:
     def active(self, source: str) -> bool:
         return enabled(self.owner.config_entry.options, source)
 
-    def value(self, source: str, key: str) -> str | None:
+    def value(self, source: str, key: str) -> str | bool | None:
         data = self.cache.get(source, {})
         if not self.active(source) or not data.get("ok"):
             return None
+        if source == "reading_kind" and data.get("measurement") != self.measurement():
+            return None
         today = dt_util.utcnow().astimezone(PARIS).date()
         return snapshot(source, data["values"], today).get(key)
+
+    def measurement(self):
+        latest = self.owner.latest
+        if latest:
+            return [latest.measured_at.isoformat(), latest.index_litres]
+        return None
 
     def schedule(self):
         if self.cache or any(self.active(s) for s in FIELDS):
@@ -70,12 +78,20 @@ class ContractSummary:
                     or self.blocked_until > now.timestamp()):
                 continue
             old = self.cache.get(source, {})
-            if old.get("next", "") > cycle.isoformat():
+            current = self.measurement() if source == "reading_kind" else None
+            if source == "reading_kind" and current is None:
+                continue
+            if old.get("next", "") > cycle.isoformat() and current == old.get("measurement"):
                 continue
             record = {"ok": False, "next": (cycle + timedelta(days=1)).isoformat()}
             try:
-                payload = await self.client.fetch_summary(self.contract, source)
-                values = normalize(source, payload, self.contract)
+                if source == "reading_kind":
+                    record["measurement"] = current
+                    label = await self.client.fetch_kind(self.contract, self.owner.latest)
+                    values = {"reading_kind": label}
+                else:
+                    payload = await self.client.fetch_summary(self.contract, source)
+                    values = normalize(source, payload, self.contract)
                 record.update(ok=True, values=values, fetched=now.isoformat())
                 if source == "schedule":
                     expiry = cycle + timedelta(days=7)
