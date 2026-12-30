@@ -114,10 +114,19 @@ async def async_setup_entry(
     added = set()
 
     def add_optional():
+        sensors = []
         for source, keys in FIELDS.items():
-            if source not in added and coordinator.summary.active(source):
-                added.add(source)
-                async_add_entities([ContractSensor(coordinator, source, key) for key in keys])
+            if not coordinator.summary.active(source):
+                continue
+            for key in keys:
+                if key in added:
+                    continue
+                if key == "invoice_due" and coordinator.summary.value(source, key) is None:
+                    continue
+                added.add(key)
+                sensors.append(ContractSensor(coordinator, source, key))
+        if sensors:
+            async_add_entities(sensors)
 
     add_optional()
     entry.async_on_unload(coordinator.async_add_listener(add_optional))

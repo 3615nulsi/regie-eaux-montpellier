@@ -1,7 +1,7 @@
 """Optional, isolated account queries after a successful meter refresh."""
 
 import asyncio
-from datetime import timedelta
+from datetime import date, timedelta
 import logging
 
 from homeassistant.helpers.storage import Store
@@ -27,10 +27,10 @@ class ContractSummary:
         self.lock = asyncio.Lock()
         self.blocked_until = 0
 
-    def active(self, source):
+    def active(self, source: str) -> bool:
         return enabled(self.owner.config_entry.options, source)
 
-    def value(self, source, key):
+    def value(self, source: str, key: str) -> str | None:
         data = self.cache.get(source, {})
         if not self.active(source) or not data.get("ok"):
             return None
@@ -38,7 +38,7 @@ class ContractSummary:
         return snapshot(source, data["values"], today).get(key)
 
     def schedule(self):
-        if self.loaded or any(self.active(s) for s in FIELDS):
+        if self.cache or any(self.active(s) for s in FIELDS):
             self.owner.config_entry.async_create_task(
                 self.owner.hass, self.update(), "Water account summaries"
             )
@@ -80,7 +80,7 @@ class ContractSummary:
                 if source == "schedule":
                     expiry = cycle + timedelta(days=7)
                     if values and max(values) >= now.date().isoformat():
-                        expiry = min(expiry, now.date().fromisoformat(max(values)) + timedelta(days=1))
+                        expiry = min(expiry, date.fromisoformat(max(values)) + timedelta(days=1))
                     record["next"] = expiry.isoformat()
             except TemporaryError as exc:
                 self.blocked_until = now.timestamp() + max(900, exc.retry_after or 0)

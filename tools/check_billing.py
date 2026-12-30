@@ -2,11 +2,13 @@
 
 import asyncio
 import re
+from datetime import datetime
+from custom_components.regie_eaux_montpellier.history import PARIS
 from getpass import getpass
 from sys import stdin
 
 from .check_portal import MontpellierClient, PortalError, TerminalTransport
-from custom_components.regie_eaux_montpellier.billing import PATHS
+from custom_components.regie_eaux_montpellier.billing import PATHS, FIELDS, normalize, snapshot
 
 
 def describe(value):
@@ -40,7 +42,15 @@ async def check():
                 if hasattr(exc, "retry_after"):
                     break
             else:
-                print(key, describe(payload))
+                try:
+                    values = snapshot(key, normalize(key, payload, contract), datetime.now(PARIS).date())
+                except (ValueError, TypeError, ArithmeticError):
+                    print(key, "format à vérifier", describe(payload))
+                else:
+                    print(key, " ".join(
+                        field + ("=OK" if values.get(field) is not None else "=absent")
+                        for field in FIELDS[key]
+                    ))
     except Exception:
         print("Contrôle interrompu. Aucune donnée du compte affichée.")
         return 1

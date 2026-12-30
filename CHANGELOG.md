@@ -1,5 +1,12 @@
 # Journal des changements
 
+## 0.3.0b1 · Bêta
+
+- Suivi facultatif du solde, de la dernière facture, du dernier paiement et du mois de facturation prévu.
+- Date et montant de la prochaine échéance avec une option indépendante.
+- Cache local privé et lecture en arrière-plan après la synchronisation du compteur.
+- Outil local de contrôle des champs sans affichage des valeurs du contrat.
+
 ## 0.2.0 · 29 décembre 2026
 
 La moyenne quotidienne tient désormais compte de la durée réelle entre les relevés. Vérifiez les seuils de vos automatisations qui utilisent cette moyenne.

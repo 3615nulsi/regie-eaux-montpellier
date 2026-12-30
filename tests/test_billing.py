@@ -1,7 +1,7 @@
 """Contract parsing uses synthetic examples only."""
 
 from datetime import date
-from unittest import TestCase
+from unittest import TestCase, IsolatedAsyncioTestCase
 
 from custom_components.regie_eaux_montpellier.billing import (
     money, normalize, snapshot, unpack,
@@ -41,11 +41,11 @@ class BillingTests(TestCase):
 
     def test_next(self):
         rows = normalize("schedule", [
-            dict(dateEcheance="2025-03-03", montant=18),
-            dict(dateEcheance="01/02/2025", montant=17),
-            dict(dateEcheance="2025-01-05", montant=9, annulee=True),
-            dict(dateEcheance="2025-01-02", montant=9, statut="payé"),
-            dict(dateEcheance="2024-12-31", montant=9),
+            dict(dateEcheance="2025-03-03", montantTtcEcheance=18),
+            dict(dateEcheance="01/02/2025", montantTtcEcheance=17),
+            dict(dateEcheance="2025-01-05", montantTtcEcheance=9, annulee=True),
+            dict(dateEcheance="2025-01-02", montantTtcEcheance=9, statut="payé"),
+            dict(dateEcheance="2024-12-31", montantTtcEcheance=9),
         ], "TEST")
         for day, expected in [(date(2025,1,1),"17.00"), (date(2025,2,1),"17.00"),
                               (date(2025,2,2),"18.00"), (date(2025,4,1),None)]:
@@ -54,3 +54,33 @@ class BillingTests(TestCase):
     def test_missing_amount(self):
         rows = normalize("schedule", [dict(dateEcheance="2025-03-03")], "TEST")
         self.assertIsNone(snapshot("schedule", rows, date(2025,1,1))["debit_total"])
+
+
+class TransportTests(IsolatedAsyncioTestCase):
+    async def test_optional_reads(self):
+        from unittest.mock import AsyncMock
+        from custom_components.regie_eaux_montpellier.api import (
+            MontpellierClient, ProtocolError, Response, TemporaryError,
+        )
+
+        transport = AsyncMock()
+        client = MontpellierClient(transport, "test", "example")
+        with self.assertRaises(ProtocolError):
+            await client.fetch_summary("TEST", "balance")
+        client._token = "test-session"
+        transport.request.side_effect = [
+            Response(200, {}, "+12,00"),
+            Response(200, {}, '[{"dateEcheance":"2025-03-03","montantTtcEcheance":7.10}]'),
+            Response(429, {"Retry-After": "123"}, None),
+        ]
+        self.assertEqual(await client.fetch_summary("TEST", "balance"), "+12,00")
+        rows = await client.fetch_summary("TEST", "schedule")
+        self.assertEqual(normalize("schedule", rows, "TEST"), {"2025-03-03":"7.10"})
+        with self.assertRaises(TemporaryError) as err:
+            await client.fetch_summary("TEST", "forecast")
+        self.assertEqual(err.exception.retry_after, 123)
+        for call in transport.request.await_args_list:
+            self.assertEqual(call.args[0], "GET")
+            self.assertTrue(call.args[1].endswith("/TEST"))
+            self.assertTrue(call.kwargs["read_text"])
+            self.assertEqual(call.kwargs["headers"]["Token"], "test-session")

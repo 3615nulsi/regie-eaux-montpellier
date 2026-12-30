@@ -99,7 +99,7 @@ def normalize(source, payload, contract):
             if status not in ("", "à venir", "a venir", "prévu", "prévue", "en attente"):
                 raise ValueError("Unknown debit status")
             when = day(row.get("dateEcheance"))
-            amount = row.get("montantEcheance", row.get("montant"))
+            amount = row.get("montantTtcEcheance")
             amount = money(amount) if amount is not None else None
             if when in rows and rows[when] != amount:
                 raise ValueError("Ambiguous debit")

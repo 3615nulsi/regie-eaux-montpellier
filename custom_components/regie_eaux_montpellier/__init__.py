@@ -41,3 +41,13 @@ async def _async_entry_updated(hass: HomeAssistant, entry: WaterConfigEntry) -> 
     entry.runtime_data.summary.schedule()
     entry.runtime_data.async_publish_costs()
     entry.runtime_data.async_update_listeners()
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: WaterConfigEntry) -> None:
+    """Discard optional financial snapshots on contract removal."""
+    from homeassistant.helpers.storage import Store
+
+    from .const import DOMAIN
+
+    if entry.unique_id:
+        await Store(hass, 1, f"{DOMAIN}.billing.{entry.unique_id}", private=True).async_remove()

@@ -398,7 +398,7 @@ async def test_contract_summary_opt_in(hass, recorder_mock, portal):
         "invoice": {"dateFacture": "2025-03-02", "montantTTCFacture": 6, "soldeFactureClient": 0},
         "payment": {"numeroContrat": "OTHER"},
         "forecast": "Mai 2028",
-        "schedule": [{"dateEcheance": "2099-12-30", "montant": 15}],
+        "schedule": [{"dateEcheance": "2099-12-30", "montantTtcEcheance": 15}],
     }
     with patch.object(coord._client, "fetch_summary", new=AsyncMock(
         side_effect=lambda contract, source: data[source]
@@ -428,3 +428,23 @@ async def test_contract_summary_opt_in(hass, recorder_mock, portal):
     await hass.async_block_till_done()
     assert entry.runtime_data.summary.cache == {}
     assert entity_state(hass, entry, "sensor", "account_balance").state == "unavailable"
+
+
+async def test_contract_omits_missing_due_and_respects_backoff(hass, recorder_mock, portal):
+    from custom_components.regie_eaux_montpellier.api import TemporaryError
+
+    entry = await add_contract(hass)
+    coord = entry.runtime_data
+    responses = ["+1,50", {"dateFacture": "2025-03-01", "montantTTCFacture": 10},
+                 TemporaryError("busy", retry_after=3600)]
+    with patch.object(coord._client, "fetch_summary", new=AsyncMock(side_effect=responses)) as fetch:
+        hass.config_entries.async_update_entry(entry, options={"billing_enabled": True})
+        await hass.async_block_till_done()
+        await coord.summary.update()
+        assert fetch.await_count == 3
+        assert coord.summary.blocked_until > dt_util.utcnow().timestamp() + 3500
+        assert entity_state(hass, entry, "sensor", "invoice_date").state == "2025-03-01"
+        registry = entity_registry.async_get(hass)
+        for key in ("invoice_due", "debit_date", "debit_total"):
+            assert registry.async_get_entity_id("sensor", DOMAIN, f"{entry.unique_id}_{key}") is None
+        assert entity_state(hass, entry, "binary_sensor", "portal_status").state == "on"
