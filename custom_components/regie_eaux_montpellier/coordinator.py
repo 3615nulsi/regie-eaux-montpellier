@@ -120,7 +120,7 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
         self.async_schedule_daily_refresh()
         if self.config_entry.pref_disable_polling:
             return
-        if not self.last_update_success and self._signed_out:
+        if self._signed_out:
             return
         await self.async_manual_refresh()
         self.async_schedule_catch_up()
@@ -146,7 +146,7 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
             return
         if self.config_entry.pref_disable_polling:
             return
-        if not self.last_update_success and self._signed_out:
+        if self._signed_out:
             return
         if not reading_overdue(self.latest, dt_util.now(PARIS).date()):
             return
@@ -251,8 +251,10 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
     @property
     def _signed_out(self) -> bool:
         """Return whether only the subscriber can restore the connection."""
-        return isinstance(self.last_exception, ConfigEntryAuthFailed) and not (
-            self._needs_code and self._can_request_code
+        return (
+            not self.last_update_success
+            and isinstance(self.last_exception, ConfigEntryAuthFailed)
+            and not (self._needs_code and self._can_request_code)
         )
 
     @callback
@@ -263,7 +265,9 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
         if not self._can_request_code:
             return False
         self._sign_in = self.config_entry.async_create_background_task(
-            self.hass, self._async_sign_in(), f"{DOMAIN} sign-in"
+            self.hass, self._async_sign_in(), f"{DOMAIN} sign-in",
+            # The refresh in progress must finish before the result is reported.
+            eager_start=False,
         )
         return True
 
