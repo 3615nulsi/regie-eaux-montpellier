@@ -183,7 +183,7 @@ class WaterConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def _validate(self, code: str | None = None) -> ConfigFlowResult:
         """A successful code must also grant access to this specific contract."""
-        transport = PortalTransport(self.hass)
+        transport = PortalTransport(self.hass, self._cache.cookies)
         try:
             client = MontpellierClient(
                 transport, self._data[CONF_USERNAME], self._data[CONF_PASSWORD], self._session

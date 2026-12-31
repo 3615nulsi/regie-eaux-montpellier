@@ -6,18 +6,23 @@ from getpass import getpass
 from sys import stdin
 
 from custom_components.regie_eaux_montpellier.api import (
-    MFARequired, MontpellierClient, PortalError, PortalSession,
+    MFARequired, MontpellierClient, PortalError,
 )
 from .check_portal import TerminalTransport
 
 
 async def check(username, password, contract):
-    client = MontpellierClient(TerminalTransport(), username, password)
+    transport = TerminalTransport()
+    client = MontpellierClient(transport, username, password)
     try:
         await client.start_login()
     except MFARequired:
         print("Code demandé par la Régie")
-        await client.submit_code(getpass("Code reçu par mail (masqué) : "))
+        code = getpass("Code reçu par mail (masqué) : ")
+        transport = TerminalTransport(transport.cookies)
+        client = MontpellierClient(transport, username, password, client.session)
+        await client.submit_code(code)
+        del code
         print("Validation du code OK")
     else:
         print("Connexion sans code")
@@ -29,12 +34,11 @@ async def check(username, password, contract):
         print("Durée annoncée : indéterminée")
     await client.fetch_readings(contract, allow_login=False)
     print("Première lecture OK")
-    session = client.session
-    if "token" in session.snapshot():
-        session = PortalSession.restore(session.snapshot())
-    resumed = MontpellierClient(TerminalTransport(), username, password, session)
+    resumed = MontpellierClient(
+        TerminalTransport(transport.cookies), username, password, client.session
+    )
     await resumed.fetch_readings(contract, allow_login=False)
-    print("Reprise immédiate de session OK")
+    print("Reprise avec cookies OK")
 
 
 def main():

@@ -25,12 +25,12 @@ from .const import BASE_URL
 class PortalTransport:
     """Keep credentials and session cookies on the official HTTPS origin."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
+    def __init__(self, hass: HomeAssistant, cookies: CookieJar | None = None) -> None:
         self._session: ClientSession = async_create_clientsession(
             hass,
             auto_cleanup=False,
             # The portal sends the load balancer cookie as an unquoted value.
-            cookie_jar=CookieJar(quote_cookie=False),
+            cookie_jar=cookies if cookies is not None else CookieJar(quote_cookie=False),
             timeout=ClientTimeout(total=20),
             headers={"Accept": API_ACCEPT},
         )

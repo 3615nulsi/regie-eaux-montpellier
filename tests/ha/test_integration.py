@@ -61,12 +61,14 @@ def portal():
             assert headers["Token"] == "openToken-fixture"
             if state.get("mfa"):
                 state["emails"] = state.get("emails", 0) + 1
+                state["jar"] = self._session.cookie_jar
                 return Response(200, {}, {"isMFA": True, "tokenAuthentique": "pending"})
             if state["status"] == 401:
                 return Response(401, {}, None)
             return Response(200, {}, {"tokenAuthentique": "fixture"})
         if (method, path) == ("POST", VALIDATE_MFA):
             assert headers["Token"] == "pending"
+            assert state["jar"] is self._session.cookie_jar
             if json["ActivationCode"] != "SAMPLE":
                 return Response(400, {}, None)
             state["status"] = 200
@@ -76,6 +78,8 @@ def portal():
             })
         assert method == "GET" and path.endswith("/TEST")
         assert headers["Token"] == "fixture"
+        if "jar" in state:
+            assert state["jar"] is self._session.cookie_jar
         if state["status"] != 200:
             return Response(state["status"], {"Retry-After": "1800"}, None)
         return Response(200, {}, state["payload"])
@@ -506,7 +510,6 @@ async def test_mfa_setup_reload_and_explicit_renewal(hass, recorder_mock, portal
     await hass.async_block_till_done()
     assert dict(entry.data) == INPUT
     assert portal["emails"] == 1
-    hass.data[f"{DOMAIN}.sessions"].clear()
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert portal["emails"] == 1
@@ -555,3 +558,42 @@ async def test_first_mfa_during_poll_and_expired_code(hass, recorder_mock, porta
     await hass.async_block_till_done()
     assert entry.runtime_data.last_update_success
     assert portal["emails"] == 2
+
+
+async def test_cold_restart_keeps_mfa_marker_only(hass, recorder_mock, portal):
+    """Simulate losing memory after an upgrade and a second cold start."""
+    from homeassistant.helpers.storage import Store
+
+    entry = await add_contract(hass)
+    portal["mfa"] = True
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    flows = hass.config_entries.flow
+    flow = next(f for f in flows.async_progress() if f["handler"] == DOMAIN)
+    assert flow["step_id"] == "mfa"
+    result = await flows.async_configure(flow["flow_id"], {"code": "SAMPLE"})
+    assert result["reason"] == "reauth_successful"
+    await hass.async_block_till_done()
+    assert entry.runtime_data.last_update_success
+    assert portal["emails"] == 1
+    store = Store(hass, 1, f"{DOMAIN}.session.{entry.unique_id}", private=True)
+    data = await store.async_load()
+    assert set(data) == {"account", "requires_mfa"}
+    assert data["requires_mfa"] is True
+    hass.data[f"{DOMAIN}.sessions"].clear()
+    before = portal["request_count"]
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert portal["request_count"] == before
+    flow = next(f for f in flows.async_progress() if f["handler"] == DOMAIN)
+    assert flow["step_id"] == "request_code"
+    await flows.async_configure(flow["flow_id"], {})
+    result = await flows.async_configure(flow["flow_id"], {"code": "SAMPLE"})
+    assert result["reason"] == "reauth_successful"
+    await hass.async_block_till_done()
+    assert entry.runtime_data.last_update_success
+    assert portal["emails"] == 2
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert await store.async_load() is None
+    assert entry.unique_id not in hass.data[f"{DOMAIN}.sessions"]

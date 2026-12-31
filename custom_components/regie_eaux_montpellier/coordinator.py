@@ -16,7 +16,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import InvalidAuth, MFARequired, MontpellierClient, PortalError, TemporaryError
+from .api import InvalidAuth, MFARequired, MontpellierClient, PortalError, PortalSession, TemporaryError
 from .const import CONF_CONTRACT, CONF_COST_ENABLED, CONF_TARIFFS, DOMAIN, NAME
 from .contract import ContractSummary
 from .history import PARIS, Reading, decode_history, encode_history, hourly_totals, merge_readings
@@ -36,7 +36,8 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
     """Fetch, persist and publish a contract's meter history."""
 
     def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry, transport: PortalTransport
+        self, hass: HomeAssistant, entry: ConfigEntry, transport: PortalTransport,
+        cache: SessionCache, session: PortalSession,
     ) -> None:
         super().__init__(
             hass,
@@ -48,9 +49,9 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
         assert contract_key is not None
         self.contract_key = contract_key
         self._contract = entry.data[CONF_CONTRACT]
-        self._session_cache = SessionCache(hass, contract_key, entry.data[CONF_USERNAME])
+        self._session_cache = cache
         self._client = MontpellierClient(
-            transport, entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD]
+            transport, entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD], session
         )
         self.summary = ContractSummary(self, self._client, self._contract)
         self._store: Store[dict] = Store(
@@ -155,7 +156,6 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
             await self.async_request_refresh()
 
     async def _async_setup(self) -> None:
-        self._client.resume(await self._session_cache.load())
         if (stored := await self._store.async_load()) is not None:
             self._readings = decode_history(stored)
 

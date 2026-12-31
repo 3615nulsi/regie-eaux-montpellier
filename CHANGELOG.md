@@ -1,5 +1,12 @@
 # Journal des changements
 
+## 0.3.1 · 31 décembre 2026
+
+- Saisie du code reçu par e-mail dans Home Assistant lors de l’ajout ou de la reconnexion du compteur.
+- Conservation en mémoire des cookies et du jeton validé pour les lectures suivantes.
+- Suspension des demandes automatiques de code dès que la double authentification est détectée. Un nouveau code peut être demandé depuis le formulaire.
+- Une nouvelle validation manuelle est nécessaire après expiration de la session ou redémarrage complet pour un compte protégé. La relève reste programmée à 05 h 15.
+
 ## 0.3.0 · 30 décembre 2026
 
 - Suivi facultatif du solde, de la dernière facture, du dernier paiement et du mois de facturation prévu.

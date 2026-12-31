@@ -2,7 +2,17 @@
 
 Intégration personnalisée pour le portail abonnés de la Régie des eaux de Montpellier Méditerranée Métropole. Elle récupère les relevés du compteur d’eau et importe les volumes à leur date de mesure dans le tableau de bord Énergie. Elle est configurée depuis l’interface de Home Assistant et s’exécute sur Home Assistant OS sans navigateur.
 
-**Version 0.3.0** · La relève reste programmée à 05 h 15 en heure de Paris. Les options de contrat sont désactivées par défaut. La mise à jour conserve les identifiants des entités et les statistiques Énergie.
+**Version 0.3.1** · La relève reste programmée à 05 h 15 en heure de Paris. Les options de contrat sont désactivées par défaut. La mise à jour conserve les identifiants des entités et les statistiques Énergie.
+
+## Connexion avec un code reçu par e-mail
+
+1. Après la mise à jour, redémarrez Home Assistant et conservez le contrat existant. Lors de la première connexion, la Régie peut envoyer un code.
+2. Ouvrez la demande de réauthentification dans **Paramètres → Appareils et services → Régie des eaux Montpellier**. Saisissez le dernier code reçu dans les cinq minutes. S’il a expiré, demandez un nouveau code depuis le formulaire.
+3. Vérifiez que **Connexion au portail** indique **Connecté** et que **Dernière synchronisation réussie** avance. La date de mesure peut rester identique si la Régie n’a pas encore publié de nouveau relevé.
+
+Les lectures sont automatiques tant que la Régie accepte la session. Si elle expire avant le prochain relevé quotidien, vous devrez valider une nouvelle connexion. Une session de deux heures ne couvre pas deux relevés espacés de 24 heures. La durée dépend du portail.
+
+Dès que l’intégration détecte cette double authentification, elle suspend les tentatives de connexion en attente de validation. Un redémarrage complet perd la session et nécessite alors une validation manuelle. Ouvrir la demande de réauthentification ou appuyer sur **Actualiser les relevés** pendant l’attente ne demande aucun nouvel e-mail. Validez le formulaire de demande de code quand vous avez accès à votre messagerie.
 
 ## Suivi du contrat
 
@@ -100,16 +110,16 @@ Une consommation de 300 L en 12 h suivie de 600 L en 36 h représente 900 L en 4
 
 - **Données anciennes avec connexion active**. Comparez la date du dernier relevé au portail. L’intégration relit la liste disponible à chaque synchronisation et permet ainsi de récupérer les journées publiées en retard.
 - **Connexion inactive**. Les capteurs gardent les dernières valeurs connues. Après la première synchronisation, un échec temporaire décale les essais de 15, 30, 60 puis 120 minutes. Le portail peut demander un délai plus long avec `Retry-After`. En régime normal, la synchronisation a lieu au démarrage puis chaque jour à 05 h 15 en heure de Paris, avec prise en compte des changements d’heure.
-- **Session expirée**. Un refus HTTP 401, 403 ou 410 pendant la lecture déclenche une reconnexion et une seule reprise de la requête. Si la connexion elle-même refuse les identifiants, Home Assistant ouvre le parcours de réauthentification. Le journal indique les codes HTTP successifs si le portail rejette aussi la session renouvelée.
+- **Session expirée**. Pour les comptes sans double authentification, un refus HTTP 401, 403 ou 410 pendant la lecture déclenche une reconnexion et une seule reprise de la requête. Si la connexion elle-même refuse les identifiants, Home Assistant ouvre le parcours de réauthentification. Le journal indique les codes HTTP successifs si le portail rejette aussi la session renouvelée.
 - **Réponse inattendue**. Vérifiez d’abord que vous pouvez vous connecter au portail. Dans **Paramètres → Système → Journaux**, recherchez `Portal login validation failed` ou `Portal readings validation failed` pour distinguer l’étape en cause. En cas de refus HTTP, le journal identifie la page de connexion, le script public, le jeton anonyme ou la requête de connexion. Consultez ensuite la liste de validation ci-dessous. Le client vérifie le format des mesures et signale une réponse paginée partielle plutôt que d’importer un historique tronqué à son insu.
-- **Diagnostic**. Le fichier téléchargeable depuis l’intégration indique uniquement la réussite de la synchronisation et la présence de relevés et de volumes. Home Assistant stocke le mot de passe dans son entrée de configuration. Les cookies et jetons restent en mémoire pendant la session.
+- **Diagnostic**. Le fichier téléchargeable depuis l’intégration indique uniquement la réussite de la synchronisation et la présence de relevés et de volumes. Home Assistant stocke le mot de passe dans son entrée de configuration. Les cookies et jetons restent en mémoire. Seuls un indicateur de double authentification et une empreinte de l’identifiant sont ajoutés au stockage privé local. Le code à usage unique n’est pas enregistré.
 
 ## Validation sur un contrat réel avant mise en production
 
-Le client lit les paramètres de l’application publiés dans `/app/app.js` sur le portail. Il les utilise pour obtenir un jeton temporaire auprès de `/webapi/Acces/generateToken`, puis transmet ce jeton au POST `/webapi/Utilisateur/authentification`. La réponse de connexion renvoie le jeton de session dans `tokenAuthentique`. L’intégration conserve les paramètres publics, jetons et cookies en mémoire. Si le compte exige une seconde étape d’authentification, l’intégration affiche un message dans le formulaire.
+Le client lit les paramètres de l’application publiés dans `/app/app.js` sur le portail. Il les utilise pour obtenir un jeton temporaire auprès de `/webapi/Acces/generateToken`, puis transmet ce jeton au POST `/webapi/Utilisateur/authentification`. La réponse de connexion renvoie le jeton de session dans `tokenAuthentique`. L’intégration conserve les paramètres publics, jetons et cookies en mémoire. En cas de double authentification, le premier jeton sert uniquement à valider le code via le portail. L’intégration vérifie ensuite l’accès aux relevés avec la session validée.
 
 1. Vérifiez que Home Assistant charge les relevés de votre contrat après la saisie des identifiants. Si le formulaire affiche une erreur, relevez uniquement le message affiché et les lignes de journal commençant par `Portal login validation failed` ou `Portal readings validation failed`.
-2. Comparez le dernier index et le dernier volume à l’agence en ligne, puis vérifiez le bouton d’actualisation. Après une expiration réelle, vérifiez que la synchronisation suivante renouvelle la session.
+2. Comparez le dernier index et le dernier volume à l’agence en ligne, puis vérifiez le bouton d’actualisation. Après expiration, vérifiez que le compte se reconnecte ou que Home Assistant demande une validation.
 3. Dans Énergie, comparez plusieurs dates disponibles. Relancez une synchronisation et redémarrez Home Assistant. Vérifiez que la source reste la même, que les jours gardent leur consommation et que le cumul reste exact.
 4. Si le coût estimé est activé, comparez le montant affiché dans Énergie au volume couvert multiplié par le tarif en vigueur aux dates de mesure. Choisissez une période couverte par un seul tarif pour le premier contrôle.
 5. Sur un contrat plus ancien, vérifiez le nombre de résultats et la profondeur de l’historique. Si `nbTotalResultats` dépasse le nombre de lignes retournées, identifiez les paramètres de pagination utilisés par le portail. Vérifiez aussi le traitement des corrections et des intervalles couvrant plusieurs jours.
@@ -122,7 +132,9 @@ Les tests du client, de l’historique et des tarifs s’exécutent sans dépend
 python3 -m unittest discover -s tests -p 'test_*.py'
 ```
 
-Pour tester la connexion à un compte de la Régie depuis un Mac sans réinstaller Home Assistant, lancez `python3 -m tools.check_portal` depuis la racine du dépôt avec Python 3.9 ou ultérieur. Le terminal masque la saisie des identifiants et du contrat. Le résultat affiche le nombre de relevés ou le détail non sensible de l’erreur. Ce contrôle utilise le même client et le transport HTTPS de Python.
+Pour vérifier la double authentification, lancez `python3 -m tools.check_session` dans un terminal privé depuis la racine du dépôt. Le test ouvre une session et effectue deux lectures avec les mêmes cookies. Ne communiquez jamais le code reçu.
+
+Pour tester la connexion sans code depuis un Mac sans réinstaller Home Assistant, lancez `python3 -m tools.check_portal` depuis la racine du dépôt avec Python 3.9 ou ultérieur. Le terminal masque la saisie des identifiants et du contrat. Le résultat affiche le nombre de relevés ou le détail non sensible de l’erreur. Ce contrôle utilise le même client et le transport HTTPS de Python.
 
 Pour exécuter aussi les tests du Config Flow, des entités et du Recorder, utilisez un environnement de test isolé avec Python 3.14.2 ou ultérieur.
 

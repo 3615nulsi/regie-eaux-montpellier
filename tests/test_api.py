@@ -33,6 +33,7 @@ class FakeTransport:
         self.calls = []
         self.cleared = 0
         self.cookie_tokens = []
+        self.cookies = object()
 
     def clear_cookies(self):
         self.cleared += 1
@@ -284,11 +285,13 @@ class MFATests(IsolatedAsyncioTestCase):
             "tokenAuthentique": "verified", "expirationDate": "2099-01-01T10:00:00+01:00",
         }), readings())
         second = FakeTransport(readings())
-        with patch.object(check_session, "TerminalTransport", side_effect=[first, second]), \
+        with patch.object(check_session, "TerminalTransport", side_effect=[first, first, second]) as make, \
             patch.object(check_session, "getpass", return_value="SAMPLE"), \
             patch("sys.stdout", new_callable=StringIO) as out:
             await check_session.check("user", "password", "TEST")
-        self.assertIn("Reprise immédiate de session OK", out.getvalue())
+        self.assertIn("Reprise avec cookies OK", out.getvalue())
+        self.assertIs(make.call_args_list[1].args[0], first.cookies)
+        self.assertIs(make.call_args_list[2].args[0], first.cookies)
         for secret in ("user", "password", "TEST", "SAMPLE", "pending", "verified"):
             self.assertNotIn(secret, out.getvalue())
         method, path, headers, body, _ = first.calls[-2]
@@ -307,11 +310,11 @@ class MFATests(IsolatedAsyncioTestCase):
             await c.fetch_readings("TEST")
         with self.assertRaises(CodeRejected):
             await c.submit_code("SAMPLE")
-        self.assertEqual(c.session.snapshot(), {"requires_mfa": True})
+        self.assertNotIn("pending", repr(c.session))
         c.session.deadline = 0
         with self.assertRaises(CodeExpired):
             await c.submit_code("SAMPLE")
-        for session in (c.session, PortalSession.restore(c.session.snapshot())):
+        for session in (c.session, PortalSession(requires_mfa=True)):
             with self.assertRaises(MFARequired):
                 await MontpellierClient(t, "a", "b", session).fetch_readings("TEST")
         self.assertEqual(len(t.calls), 5)
@@ -320,10 +323,11 @@ class MFATests(IsolatedAsyncioTestCase):
     async def test_expired_or_rejected_session_never_sends_new_email(self):
         from custom_components.regie_eaux_montpellier.api import PortalSession
 
-        for expiry in ("2000-01-01T00:00:00Z", None, "invalid", "2099-01-01T00:00:00Z"):
-            session = PortalSession.restore({"requires_mfa": True, "token": "fake", "expires": expiry})
+        from datetime import datetime, timezone
+        for year in (2000, 2099):
+            session = PortalSession(True, "fake", datetime(year, 1, 1, tzinfo=timezone.utc))
             t = FakeTransport(Response(401, {}, None))
             with self.assertRaises(MFARequired):
                 await MontpellierClient(t, "a", "b", session).fetch_readings("TEST")
-            self.assertEqual(len(t.calls), int(str(expiry).startswith("2099")))
+            self.assertEqual(len(t.calls), int(year == 2099))
             self.assertIsNone(session.token)

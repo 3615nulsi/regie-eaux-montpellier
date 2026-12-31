@@ -224,24 +224,6 @@ class PortalSession:
         self.token = None
         self.expires = None
 
-    def snapshot(self) -> dict:
-        """Persist only MFA status and a time-limited, authenticated session."""
-        result = {"requires_mfa": self.requires_mfa}
-        if self.requires_mfa and self.token and self.expires and self.expires > datetime.now(timezone.utc):
-            result.update(token=self.token, expires=self.expires.isoformat())
-        return result
-
-    @classmethod
-    def restore(cls, data: object) -> PortalSession:
-        if not isinstance(data, dict) or data.get("requires_mfa") is not True:
-            return cls()
-        session = cls(requires_mfa=True)
-        expiry = _expires_at(data.get("expires"))
-        token = data.get("token")
-        if expiry and expiry > datetime.now(timezone.utc) and _valid_header(token):
-            session.token, session.expires = token, expiry
-        return session
-
 
 class MontpellierClient:
     """Authenticate when required and renew an expired session once."""
@@ -345,7 +327,10 @@ class MontpellierClient:
             raise LoginProtocolError(str(err)) from None
         if isinstance(response.body, dict) and response.body.get("isMFA") is True:
             self.session.requires_mfa = True
-            self.session.challenge = _session_token(response)
+            challenge = response.body.get("tokenAuthentique")
+            if not _valid_header(challenge):
+                raise MFARequired("Portal did not return a usable challenge")
+            self.session.challenge = challenge
             self.session.deadline = monotonic() + 300
             raise MFARequired("Portal login requires a second authentication factor")
         self._accept_session(response)
