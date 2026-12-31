@@ -26,11 +26,14 @@ from homeassistant.helpers.selector import (
 from homeassistant.util import dt as dt_util
 
 from .api import (
+    CodeExpired,
+    CodeRejected,
     ContractError,
     InvalidAuth,
     LoginProtocolError,
     MFARequired,
     MontpellierClient,
+    PortalSession,
     ProtocolError,
     TemporaryError,
 )
@@ -47,6 +50,7 @@ from .const import (
 )
 from .history import PARIS
 from .http import PortalTransport
+from .session import SessionCache
 from .tariffs import (
     DEFAULT_PRICE_PER_M3,
     InvalidPrice,
@@ -79,90 +83,154 @@ class WaterConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
-    async def _async_validate(self, data: dict[str, str]) -> str | None:
-        transport = PortalTransport(self.hass)
-        try:
-            await MontpellierClient(
-                transport, data[CONF_USERNAME], data[CONF_PASSWORD]
-            ).fetch_readings(data[CONF_CONTRACT])
-        except InvalidAuth:
-            return "invalid_auth"
-        except MFARequired:
-            return "mfa_required"
-        except ContractError:
-            return "invalid_contract"
-        except TemporaryError:
-            return "cannot_connect"
-        except LoginProtocolError as err:
-            _LOGGER.warning("Portal login validation failed: %s", err)
-            return "unexpected_login_response"
-        except ProtocolError as err:
-            _LOGGER.warning("Portal readings validation failed: %s", err)
-            return "unexpected_response"
-        finally:
-            transport.close()
-        return None
+    _entry: ConfigEntry | None = None
+    _data: dict[str, str]
+    _cache: SessionCache
+    _session: PortalSession
+
+    def _prepare(self, data: dict[str, str], key: str) -> None:
+        self._data = data
+        self._cache = SessionCache(self.hass, key, data[CONF_USERNAME])
+        self._session = PortalSession()
+
+    def _credentials_form(self, errors: dict[str, str]) -> ConfigFlowResult:
+        return self.async_show_form(
+            step_id="reauth_confirm" if self._entry else "user",
+            data_schema=_credentials_schema(include_contract=self._entry is None),
+            errors=errors,
+        )
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Add the number printed on a water bill."""
-        errors = {}
-        if user_input is not None:
-            contract = user_input[CONF_CONTRACT].strip()
-            username = user_input[CONF_USERNAME].strip()
-            if not _CONTRACT_PATTERN.fullmatch(contract):
-                errors[CONF_CONTRACT] = "invalid_contract"
-            elif not username or not user_input[CONF_PASSWORD]:
-                errors["base"] = "invalid_auth"
-            else:
-                data = {
-                    CONF_USERNAME: username,
-                    CONF_PASSWORD: user_input[CONF_PASSWORD],
-                    CONF_CONTRACT: contract,
-                }
-                contract_key = sha256(contract.encode()).hexdigest()[:20]
-                await self.async_set_unique_id(contract_key)
-                self._abort_if_unique_id_configured()
-                if error := await self._async_validate(data):
-                    errors["base"] = error
-                else:
-                    return self.async_create_entry(title=f"{NAME} ({contract_key[-6:]})", data=data)
-
-        return self.async_show_form(
-            step_id="user",
-            data_schema=_credentials_schema(include_contract=True),
-            errors=errors,
-        )
+        if user_input is None:
+            return self._credentials_form({})
+        contract = user_input[CONF_CONTRACT].strip()
+        if not _CONTRACT_PATTERN.fullmatch(contract):
+            return self._credentials_form({CONF_CONTRACT: "invalid_contract"})
+        key = sha256(contract.encode()).hexdigest()[:20]
+        await self.async_set_unique_id(key)
+        self._abort_if_unique_id_configured()
+        return await self._credentials(user_input, contract, key)
 
     async def async_step_reauth(self, entry_data: dict[str, Any]) -> ConfigFlowResult:
-        """Open the credential renewal form for the existing entry."""
-        return await self.async_step_reauth_confirm()
+        """Do not generate an email merely by opening the repair."""
+        self._entry = self._get_reauth_entry()
+        assert self._entry.unique_id
+        self._prepare(dict(self._entry.data), self._entry.unique_id)
+        self._session = await self._cache.load()
+        if self._session.requires_mfa:
+            if self._session.waiting:
+                return self._code_form()
+            return self._request_form()
+        return self._credentials_form({})
 
     async def async_step_reauth_confirm(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Validate new credentials against the same contract."""
-        errors = {}
-        entry = self._get_reauth_entry()
-        if user_input is not None:
-            data = {
-                CONF_USERNAME: user_input[CONF_USERNAME].strip(),
-                CONF_PASSWORD: user_input[CONF_PASSWORD],
-                CONF_CONTRACT: entry.data[CONF_CONTRACT],
-            }
-            if not data[CONF_USERNAME] or not data[CONF_PASSWORD]:
-                errors["base"] = "invalid_auth"
-            elif error := await self._async_validate(data):
-                errors["base"] = error
-            else:
-                return self.async_update_reload_and_abort(entry, data_updates=data)
-
-        return self.async_show_form(
-            step_id="reauth_confirm",
-            data_schema=_credentials_schema(include_contract=False),
-            errors=errors,
+        if user_input is None:
+            return self._credentials_form({})
+        assert self._entry and self._entry.unique_id
+        return await self._credentials(
+            user_input, self._entry.data[CONF_CONTRACT], self._entry.unique_id
         )
+
+    async def _credentials(self, user_input, contract, key) -> ConfigFlowResult:
+        username = user_input[CONF_USERNAME].strip()
+        if not username or not user_input[CONF_PASSWORD]:
+            return self._credentials_form({"base": "invalid_auth"})
+        self._prepare({
+            CONF_USERNAME: username,
+            CONF_PASSWORD: user_input[CONF_PASSWORD],
+            CONF_CONTRACT: contract,
+        }, key)
+        return await self._validate()
+
+    def _code_form(self, error: str | None = None) -> ConfigFlowResult:
+        return self.async_show_form(
+            step_id="mfa",
+            data_schema=vol.Schema({
+                vol.Optional("code"): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
+                vol.Optional("resend", default=False): BooleanSelector(),
+            }),
+            errors={"base": error} if error else {},
+        )
+
+    def _request_form(self, error: str | None = None) -> ConfigFlowResult:
+        return self.async_show_form(
+            step_id="request_code", data_schema=vol.Schema({}),
+            errors={"base": error} if error else {},
+        )
+
+    async def async_step_request_code(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is None:
+            return self._request_form()
+        return await self._validate()
+
+    async def async_step_mfa(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is None:
+            return self._code_form() if self._session.waiting else self._request_form()
+        if user_input.get("resend"):
+            return await self._validate()
+        if not self._session.waiting:
+            return self._request_form("expired_code")
+        return await self._validate(user_input.get("code") or "")
+
+    async def _validate(self, code: str | None = None) -> ConfigFlowResult:
+        """A successful code must also grant access to this specific contract."""
+        transport = PortalTransport(self.hass)
+        try:
+            client = MontpellierClient(
+                transport, self._data[CONF_USERNAME], self._data[CONF_PASSWORD], self._session
+            )
+            if code is None:
+                await client.start_login()
+            else:
+                await client.submit_code(code)
+            await client.fetch_readings(self._data[CONF_CONTRACT], allow_login=False)
+        except CodeRejected:
+            return self._code_form("invalid_code")
+        except CodeExpired:
+            return self._request_form("expired_code")
+        except MFARequired:
+            if self._session.waiting:
+                if self._entry:
+                    await self._cache.save(self._session)
+                return self._code_form()
+            return self._request_form("expired_code")
+        except InvalidAuth:
+            return self._credentials_form({"base": "invalid_auth"})
+        except ContractError:
+            return self._credentials_form({"base": "invalid_contract"})
+        except TemporaryError:
+            if self._session.waiting:
+                return self._code_form("cannot_connect")
+            if self._session.requires_mfa:
+                return self._request_form("cannot_connect")
+            return self._credentials_form({"base": "cannot_connect"})
+        except LoginProtocolError as err:
+            _LOGGER.warning("Portal login validation failed: %s", err)
+            return self._credentials_form({"base": "unexpected_login_response"})
+        except ProtocolError as err:
+            _LOGGER.warning("Portal readings validation failed: %s", err)
+            return self._credentials_form({"base": "unexpected_response"})
+        finally:
+            transport.close()
+
+        if self._session.requires_mfa:
+            await self._cache.save(self._session)
+        elif self._entry:
+            await self._cache.remove()
+        if self._entry:
+            return self.async_update_reload_and_abort(self._entry, data_updates=self._data)
+        self._abort_if_unique_id_configured()
+        assert self.unique_id
+        return self.async_create_entry(title=f"{NAME} ({self.unique_id[-6:]})", data=self._data)
 
     @staticmethod
     @callback

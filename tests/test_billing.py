@@ -67,7 +67,7 @@ class TransportTests(IsolatedAsyncioTestCase):
         client = MontpellierClient(transport, "test", "example")
         with self.assertRaises(ProtocolError):
             await client.fetch_summary("TEST", "balance")
-        client._token = "test-session"
+        client.session.token = "test-session"
         transport.request.side_effect = [
             Response(200, {}, "+12,00"),
             Response(200, {}, '[{"dateEcheance":"2025-03-03","montantTtcEcheance":7.10}]'),

@@ -18,6 +18,18 @@
           "username": "Username",
           "password": "Password"
         }
+      },
+      "request_code": {
+        "title": "Reconnect the meter",
+        "description": "Your session has expired. Submit when you can check your email. The portal will send a code valid for five minutes."
+      },
+      "mfa": {
+        "title": "Verify your sign-in",
+        "description": "Enter the latest code emailed to you within five minutes. To request another code, leave the field blank, check the box and submit.",
+        "data": {
+          "code": "Email code",
+          "resend": "Request a new code"
+        }
       }
     },
     "error": {
@@ -26,7 +38,8 @@
       "cannot_connect": "The portal is temporarily unreachable. Try again later.",
       "unexpected_response": "The portal returned an unexpected response when reading the contract. See the Home Assistant logs.",
       "unexpected_login_response": "The portal returned an unexpected login response. See the Home Assistant logs for the failed step.",
-      "mfa_required": "This account requires a second authentication factor. Use the water portal to access your account."
+      "invalid_code": "Invalid code. Check the latest email from the portal.",
+      "expired_code": "Expired code or session. Submit to request a new code."
     },
     "abort": {
       "already_configured": "This contract is already configured.",

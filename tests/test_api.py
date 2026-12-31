@@ -267,3 +267,63 @@ class PortalClientTest(IsolatedAsyncioTestCase):
             *bootstrap(), login(), Response(200, {}, {"nbTotalResultats": 0, "resultats": []})
         )
         self.assertEqual(await MontpellierClient(transport, "a", "b").fetch_readings("TEST"), ())
+
+
+class MFATests(IsolatedAsyncioTestCase):
+    @staticmethod
+    def challenge():
+        return Response(200, {}, {"isMFA": True, "tokenAuthentique": "pending"})
+
+    async def test_interactive_check(self):
+        from unittest.mock import patch
+        from io import StringIO
+        from tools import check_session
+        from custom_components.regie_eaux_montpellier.api import VALIDATE_MFA
+
+        first = FakeTransport(*bootstrap(), self.challenge(), Response(200, {}, {
+            "tokenAuthentique": "verified", "expirationDate": "2099-01-01T10:00:00+01:00",
+        }), readings())
+        second = FakeTransport(readings())
+        with patch.object(check_session, "TerminalTransport", side_effect=[first, second]), \
+            patch.object(check_session, "getpass", return_value="SAMPLE"), \
+            patch("sys.stdout", new_callable=StringIO) as out:
+            await check_session.check("user", "password", "TEST")
+        self.assertIn("Reprise immédiate de session OK", out.getvalue())
+        for secret in ("user", "password", "TEST", "SAMPLE", "pending", "verified"):
+            self.assertNotIn(secret, out.getvalue())
+        method, path, headers, body, _ = first.calls[-2]
+        self.assertEqual((method, path, headers["Token"]), ("POST", VALIDATE_MFA, "pending"))
+        self.assertEqual(body, {"ActivationCode": "SAMPLE", "TypeInfo": "MFA"})
+        self.assertEqual(first.cookie_tokens, ["verified"])
+        self.assertEqual(len(second.calls), 1)
+        self.assertEqual(second.calls[0][2]["Token"], "verified")
+
+    async def test_no_background_code_requests(self):
+        from custom_components.regie_eaux_montpellier.api import CodeExpired, CodeRejected, PortalSession
+
+        t = FakeTransport(*bootstrap(), self.challenge(), Response(400, {}, None))
+        c = MontpellierClient(t, "a", "b")
+        with self.assertRaises(MFARequired):
+            await c.fetch_readings("TEST")
+        with self.assertRaises(CodeRejected):
+            await c.submit_code("SAMPLE")
+        self.assertEqual(c.session.snapshot(), {"requires_mfa": True})
+        c.session.deadline = 0
+        with self.assertRaises(CodeExpired):
+            await c.submit_code("SAMPLE")
+        for session in (c.session, PortalSession.restore(c.session.snapshot())):
+            with self.assertRaises(MFARequired):
+                await MontpellierClient(t, "a", "b", session).fetch_readings("TEST")
+        self.assertEqual(len(t.calls), 5)
+        self.assertFalse(t.cookie_tokens)
+
+    async def test_expired_or_rejected_session_never_sends_new_email(self):
+        from custom_components.regie_eaux_montpellier.api import PortalSession
+
+        for expiry in ("2000-01-01T00:00:00Z", None, "invalid", "2099-01-01T00:00:00Z"):
+            session = PortalSession.restore({"requires_mfa": True, "token": "fake", "expires": expiry})
+            t = FakeTransport(Response(401, {}, None))
+            with self.assertRaises(MFARequired):
+                await MontpellierClient(t, "a", "b", session).fetch_readings("TEST")
+            self.assertEqual(len(t.calls), int(str(expiry).startswith("2099")))
+            self.assertIsNone(session.token)

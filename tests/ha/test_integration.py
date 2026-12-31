@@ -18,7 +18,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry
 from homeassistant.util import dt as dt_util
 
-from custom_components.regie_eaux_montpellier.api import GENERATE_TOKEN, LOGIN, PORTAL_APP, Response
+from custom_components.regie_eaux_montpellier.api import GENERATE_TOKEN, LOGIN, PORTAL_APP, VALIDATE_MFA, Response
 from custom_components.regie_eaux_montpellier.const import (
     CONF_ALERT_THRESHOLD,
     CONF_CONTRACT,
@@ -59,9 +59,21 @@ def portal():
             return Response(200, {}, {"token": "openToken-fixture"})
         if (method, path) == ("POST", LOGIN):
             assert headers["Token"] == "openToken-fixture"
+            if state.get("mfa"):
+                state["emails"] = state.get("emails", 0) + 1
+                return Response(200, {}, {"isMFA": True, "tokenAuthentique": "pending"})
             if state["status"] == 401:
                 return Response(401, {}, None)
             return Response(200, {}, {"tokenAuthentique": "fixture"})
+        if (method, path) == ("POST", VALIDATE_MFA):
+            assert headers["Token"] == "pending"
+            if json["ActivationCode"] != "SAMPLE":
+                return Response(400, {}, None)
+            state["status"] = 200
+            return Response(200, {}, {
+                "tokenAuthentique": "fixture",
+                "expirationDate": "2099-01-01T10:00:00+01:00",
+            })
         assert method == "GET" and path.endswith("/TEST")
         assert headers["Token"] == "fixture"
         if state["status"] != 200:
@@ -478,3 +490,68 @@ async def test_provider_option_separate_from_billing(hass, recorder_mock, portal
         await hass.async_block_till_done()
         assert not coord.summary.cache
         assert entity_state(hass, entry, "binary_sensor", "provider_alert").state == "unavailable"
+
+
+async def test_mfa_setup_reload_and_explicit_renewal(hass, recorder_mock, portal):
+    portal["mfa"] = True
+    flows = hass.config_entries.flow
+    flow = await flows.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await flows.async_configure(flow["flow_id"], INPUT)
+    assert result["step_id"] == "mfa"
+    bad = await flows.async_configure(flow["flow_id"], {"code": "WRONG"})
+    assert bad["errors"] == {"base": "invalid_code"}
+    result = await flows.async_configure(flow["flow_id"], {"code": "SAMPLE"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    entry = result["result"]
+    await hass.async_block_till_done()
+    assert dict(entry.data) == INPUT
+    assert portal["emails"] == 1
+    hass.data[f"{DOMAIN}.sessions"].clear()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert portal["emails"] == 1
+    assert entry.runtime_data.last_update_success
+
+    portal["status"] = 410
+    with patch(COORDINATOR + ".monotonic", return_value=10**12):
+        await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    flow = next(f for f in flows.async_progress() if f["handler"] == DOMAIN)
+    assert flow["step_id"] == "request_code"
+    assert portal["emails"] == 1
+    result = await flows.async_configure(flow["flow_id"], {})
+    assert result["step_id"] == "mfa"
+    assert portal["emails"] == 2
+    result = await flows.async_configure(flow["flow_id"], {"code": "SAMPLE"})
+    assert result["reason"] == "reauth_successful"
+    await hass.async_block_till_done()
+    assert entry.runtime_data.last_update_success
+    assert portal["emails"] == 2
+    assert dict(entry.data) == INPUT
+
+
+async def test_first_mfa_during_poll_and_expired_code(hass, recorder_mock, portal):
+    entry = await add_contract(hass)
+    portal.update(mfa=True, status=401)
+    coord = entry.runtime_data
+    with patch(COORDINATOR + ".monotonic", return_value=10**12):
+        await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert not coord.last_update_success
+    flows = hass.config_entries.flow
+    flow = next(f for f in flows.async_progress() if f["handler"] == DOMAIN)
+    assert flow["step_id"] == "mfa"
+    with patch(COORDINATOR + ".monotonic", return_value=10**12 + 120):
+        await coord.async_manual_refresh()
+    assert portal["emails"] == 1
+    with patch("custom_components.regie_eaux_montpellier.api.monotonic", return_value=10**12):
+        result = await flows.async_configure(flow["flow_id"], {"code": "SAMPLE"})
+    assert result["step_id"] == "request_code"
+    assert result["errors"] == {"base": "expired_code"}
+    assert portal["emails"] == 1
+    await flows.async_configure(flow["flow_id"], {})
+    result = await flows.async_configure(flow["flow_id"], {"code": "SAMPLE"})
+    assert result["reason"] == "reauth_successful"
+    await hass.async_block_till_done()
+    assert entry.runtime_data.last_update_success
+    assert portal["emails"] == 2

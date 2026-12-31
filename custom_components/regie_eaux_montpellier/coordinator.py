@@ -16,13 +16,14 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import InvalidAuth, MontpellierClient, PortalError, TemporaryError
+from .api import InvalidAuth, MFARequired, MontpellierClient, PortalError, TemporaryError
 from .const import CONF_CONTRACT, CONF_COST_ENABLED, CONF_TARIFFS, DOMAIN, NAME
 from .contract import ContractSummary
 from .history import PARIS, Reading, decode_history, encode_history, hourly_totals, merge_readings
 from .http import PortalTransport
 from .intervals import suspected_duplicate
 from .periods import Periods, periods
+from .session import SessionCache
 from .statistics import WaterCostStatistics, WaterStatistics
 from .tariffs import decode_tariffs, estimate_costs
 
@@ -47,6 +48,7 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
         assert contract_key is not None
         self.contract_key = contract_key
         self._contract = entry.data[CONF_CONTRACT]
+        self._session_cache = SessionCache(hass, contract_key, entry.data[CONF_USERNAME])
         self._client = MontpellierClient(
             transport, entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD]
         )
@@ -147,10 +149,13 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
 
     async def async_manual_refresh(self) -> None:
         """Respect the refresh cooldown and any server rate limit."""
+        if isinstance(self.last_exception, ConfigEntryAuthFailed):
+            return
         if monotonic() >= self._next_attempt:
             await self.async_request_refresh()
 
     async def _async_setup(self) -> None:
+        self._client.resume(await self._session_cache.load())
         if (stored := await self._store.async_load()) is not None:
             self._readings = decode_history(stored)
 
@@ -168,6 +173,9 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
             self._cancel_retry = None
         try:
             returned = await self._client.fetch_readings(self._contract)
+        except MFARequired as err:
+            await self._session_cache.save(self._client.session)
+            raise ConfigEntryAuthFailed(str(err)) from None
         except InvalidAuth as err:
             raise ConfigEntryAuthFailed(str(err)) from None
         except TemporaryError as err:

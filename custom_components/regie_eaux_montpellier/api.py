@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from json import JSONDecodeError, dumps, loads
+from time import monotonic
 from typing import TYPE_CHECKING, Mapping, Protocol
 from urllib.parse import quote
 from uuid import uuid4
@@ -22,6 +23,7 @@ JSON_CONTENT_TYPE = "application/json;charset=utf-8"
 PORTAL_APP = "/app/app.js"
 GENERATE_TOKEN = "/webapi/Acces/generateToken"
 LOGIN = "/webapi/Utilisateur/authentification"
+VALIDATE_MFA = "/webapi/Utilisateur/validationMFA"
 CONSUMPTION = "/webapi/Facturation/listeConsommationsFacturees/"
 
 
@@ -47,6 +49,14 @@ class LoginProtocolError(ProtocolError):
 
 class MFARequired(PortalError):
     """The portal requires a second factor before issuing a session."""
+
+
+class CodeRejected(PortalError):
+    """The portal did not accept the emailed code."""
+
+
+class CodeExpired(PortalError):
+    """The challenge is missing or past its five-minute deadline."""
 
 
 class TemporaryError(PortalError):
@@ -184,15 +194,79 @@ def _conversation_id() -> str:
     return f"JS-WEB-Netscape-{uuid4()}"
 
 
+def _expires_at(value: object) -> datetime | None:
+    """Only trust absolute deadlines with an explicit UTC offset."""
+    if isinstance(value, str):
+        try:
+            expiry = datetime.fromisoformat(value)
+            if expiry.tzinfo is not None:
+                return expiry.astimezone(timezone.utc)
+        except (OverflowError, ValueError):
+            pass
+    return None
+
+
+@dataclass(repr=False)
+class PortalSession:
+    """A challenge never grants access to the meter."""
+
+    requires_mfa: bool = False
+    token: str | None = None
+    expires: datetime | None = None
+    challenge: str | None = None
+    deadline: float = 0
+
+    @property
+    def waiting(self) -> bool:
+        return bool(self.challenge) and monotonic() < self.deadline
+
+    def forget_token(self) -> None:
+        self.token = None
+        self.expires = None
+
+    def snapshot(self) -> dict:
+        """Persist only MFA status and a time-limited, authenticated session."""
+        result = {"requires_mfa": self.requires_mfa}
+        if self.requires_mfa and self.token and self.expires and self.expires > datetime.now(timezone.utc):
+            result.update(token=self.token, expires=self.expires.isoformat())
+        return result
+
+    @classmethod
+    def restore(cls, data: object) -> PortalSession:
+        if not isinstance(data, dict) or data.get("requires_mfa") is not True:
+            return cls()
+        session = cls(requires_mfa=True)
+        expiry = _expires_at(data.get("expires"))
+        token = data.get("token")
+        if expiry and expiry > datetime.now(timezone.utc) and _valid_header(token):
+            session.token, session.expires = token, expiry
+        return session
+
+
 class MontpellierClient:
     """Authenticate when required and renew an expired session once."""
 
-    def __init__(self, transport: Transport, username: str, password: str) -> None:
+    def __init__(
+        self, transport: Transport, username: str, password: str,
+        session: PortalSession | None = None,
+    ) -> None:
         self._transport = transport
         self._username = username
         self._password = password
-        self._token: str | None = None
         self._application: tuple[str, str] | None = None
+        self.resume(session or PortalSession())
+
+    def resume(self, session: PortalSession) -> None:
+        """Attach a session from the same subscriber and contract."""
+        self.session = session
+        if token := self._token:
+            self._transport.set_token_cookie(token)
+
+    @property
+    def _token(self) -> str | None:
+        if self.session.expires and self.session.expires <= datetime.now(timezone.utc):
+            self.session.forget_token()
+        return self.session.token
 
     async def _request_open_token(self) -> str:
         """Acquire an anonymous token using the same public app configuration."""
@@ -253,8 +327,11 @@ class MontpellierClient:
             json={"identifiant": self._username, "motDePasse": self._password},
         )
 
-    async def _login(self) -> None:
-        self._token = None
+    async def _login(self, *, interactive: bool = False) -> None:
+        self.session.forget_token()
+        if self.session.requires_mfa and not interactive:
+            raise MFARequired("Interactive sign-in required")
+        self.session.challenge = None
         response = await self._request_login()
         if response.status == 410:
             response = await self._request_login()
@@ -267,32 +344,81 @@ class MontpellierClient:
         except ProtocolError as err:
             raise LoginProtocolError(str(err)) from None
         if isinstance(response.body, dict) and response.body.get("isMFA") is True:
+            self.session.requires_mfa = True
+            self.session.challenge = _session_token(response)
+            self.session.deadline = monotonic() + 300
             raise MFARequired("Portal login requires a second authentication factor")
+        self._accept_session(response)
+        self.session.requires_mfa = False
+
+    def _accept_session(self, response: Response) -> None:
         token = _session_token(response)
         self._transport.set_token_cookie(token)
-        self._token = token
+        self.session.token = token
+        self.session.expires = _expires_at(response.body.get("expirationDate"))
+        self.session.challenge = None
+
+    async def start_login(self) -> None:
+        """Called only after the user explicitly submits a sign-in form."""
+        await self._login(interactive=True)
+
+    async def submit_code(self, code: str) -> None:
+        """Complete a pending sign-in, without automatically requesting a new code."""
+        challenge = self.session.challenge
+        if not challenge or not self.session.waiting:
+            self.session.challenge = None
+            raise CodeExpired("Expired code")
+        code = code.strip()
+        if not code or not code.isascii() or not code.isalnum() or len(code) > 32:
+            raise CodeRejected("Invalid code")
+        response = await self._transport.request(
+            "POST", VALIDATE_MFA,
+            headers={"ConversationId": _conversation_id(), "Origin": BASE_URL,
+                     "Referer": f"{BASE_URL}/", "Token": challenge},
+            json={"ActivationCode": code, "TypeInfo": "MFA"},
+        )
+        if response.status == 410:
+            self.session.challenge = None
+            raise CodeExpired("Expired code")
+        if response.status in (400, 401, 403, 422):
+            raise CodeRejected("Code rejected")
+        _check_status(response, step="Code validation")
+        if isinstance(response.body, dict) and (
+            response.body.get("isMFA") is True or response.body.get("tokenAuthentique") == challenge
+        ):
+            raise CodeRejected("Incomplete validation")
+        self._accept_session(response)
 
     async def _read(self, path: str) -> Response:
-        assert self._token is not None
+        token = self._token
+        if not token:
+            raise MFARequired("Session expired")
         return await self._transport.request(
-            "GET", path, headers={"Token": self._token, "ConversationId": _conversation_id()}
+            "GET", path, headers={"Token": token, "ConversationId": _conversation_id()}
         )
 
-    async def fetch_readings(self, contract: str) -> tuple[Reading, ...]:
+    async def fetch_readings(self, contract: str, *, allow_login: bool = True) -> tuple[Reading, ...]:
         """Read the supplied subscription under the subscriber's session."""
         if self._token is None:
+            if not allow_login:
+                raise MFARequired("Session expired")
             await self._login()
 
         path = CONSUMPTION + quote(contract, safe="")
         response = await self._read(path)
         initial_status = response.status
+        if initial_status in (401, 403, 410) and not allow_login:
+            self.session.forget_token()
+            if initial_status == 403:
+                raise ContractError("Portal did not return this subscription")
+            raise MFARequired("Session expired")
         if initial_status in (401, 403, 410):
             await self._login()
             response = await self._read(path)
         if response.status in (400, 403, 404):
             raise ContractError("Portal did not return this subscription")
         if response.status in (401, 410):
-            self._token = None
+            self.session.forget_token()
             raise ProtocolError(
                 f"Portal rejected the renewed session (HTTP {response.status} after HTTP {initial_status})"
             )
@@ -322,19 +448,20 @@ class MontpellierClient:
         """Reuse the working meter session. Never reauthenticate for optional data."""
         from .billing import PATHS, unpack
 
-        if not self._token:
+        token = self._token
+        if not token:
             raise ProtocolError("No active meter session")
         if source == "alerts":
             response = await self._transport.request(
                 "POST", "/webapi/Alerte/listeAlertes",
-                headers={"Token": self._token, "ConversationId": _conversation_id()},
+                headers={"Token": token, "ConversationId": _conversation_id()},
                 json={"alerte": {"numeroContratAbonnement": contract}},
             )
             _check_status(response, step="Alert list")
             return response.body
         path = "/webapi/" + PATHS[source] + "/" + quote(contract, safe="")
         response = await self._transport.request(
-            "GET", path, headers={"Token": self._token, "ConversationId": _conversation_id()},
+            "GET", path, headers={"Token": token, "ConversationId": _conversation_id()},
             read_text=True,
         )
         _check_status(response, step="Contract summary")
