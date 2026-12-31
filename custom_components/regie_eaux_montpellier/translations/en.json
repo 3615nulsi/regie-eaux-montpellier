@@ -18,6 +18,18 @@
           "username": "Username",
           "password": "Password"
         }
+      },
+      "request_code": {
+        "title": "Reconnect the meter",
+        "description": "Your session has expired. Submit when you can check your email. The portal will send a code valid for five minutes."
+      },
+      "mfa": {
+        "title": "Verify your sign-in",
+        "description": "Enter the latest code emailed to you within five minutes. To request another code, leave the field blank, check the box and submit.",
+        "data": {
+          "code": "Email code",
+          "resend": "Request a new code"
+        }
       }
     },
     "error": {
@@ -26,8 +38,9 @@
       "cannot_connect": "The portal is temporarily unreachable. Try again later.",
       "unexpected_response": "The portal returned an unexpected response when reading the contract. See the Home Assistant logs.",
       "unexpected_login_response": "The portal returned an unexpected login response. See the Home Assistant logs for the failed step.",
-      "mfa_required": "This account requires a second authentication factor. Use the water portal to access your account.",
-      "no_default_contract": "The portal reports no default contract for this account. Enter the number printed on your bill."
+      "no_default_contract": "The portal reports no default contract for this account. Enter the number printed on your bill.",
+      "invalid_code": "Invalid code. Check the latest email from the portal.",
+      "expired_code": "Expired code or session. Submit to request a new code."
     },
     "abort": {
       "already_configured": "This contract is already configured.",
@@ -38,21 +51,40 @@
   "options": {
     "step": {
       "init": {
-        "title": "Water alerts and costs",
-        "description": "Enter 0 L to disable the consumption alert. The estimate covers variable costs including taxes. The initial rate applies from the selected date. To change the rate, choose a future date. If the portal skips a day, the next reading covers several days: this option shares that volume equally (an estimate) in statistics and totals. The last reading sensor keeps the actual value.",
+        "title": "Alerts, cost and contract",
+        "description": "Enter 0 L to disable the consumption alert. The estimate covers variable costs including taxes. The initial rate applies from the selected date. To change the rate, choose a future date. The default threshold uses the last raw volume. The 24 h option scales it by the actual elapsed time. This setting only affects Home Assistant. Optional contract tracking stores financial data in Home Assistant and its history. If the portal skips a day, the spreading option shares the next volume equally (an estimate) in statistics and totals.",
         "data": {
           "alert_threshold": "Alert threshold (L)",
           "cost_enabled": "Enable estimated costs",
           "price_per_m3": "Variable price including taxes",
           "tariff_effective_from": "Rate effective date",
-          "spread_missing_days": "Spread consumption over days without a reading"
+          "spread_missing_days": "Spread consumption over days without a reading",
+          "alert_per_day": "Scale the latest interval to 24 h for the alert",
+          "billing_enabled": "Enable billing information",
+          "debits_enabled": "Enable scheduled debits",
+          "provider_enabled": "Show supplier consumption information",
+          "mailbox_enabled": "Read the sign-in code from my mailbox"
+        }
+      },
+      "mailbox": {
+        "title": "Automatic code reading",
+        "description": "Home Assistant reads the code sent by the utility and reconnects the meter on its own. The mailbox is opened read-only and only messages received after the code request are read. The password is stored in Home Assistant: prefer a dedicated address or an app password. Leave the password empty to keep the saved one.",
+        "data": {
+          "host": "IMAP server",
+          "port": "Port (SSL)",
+          "username": "Address or username",
+          "password": "App password",
+          "folder": "Folder",
+          "sender": "Accepted sender (optional)"
         }
       }
     },
     "error": {
       "invalid_price": "Enter a non-negative price with up to four decimal places.",
       "invalid_tariff_date": "Enter a valid date.",
-      "retroactive_tariff": "Choose a date from tomorrow onward to change a rate."
+      "retroactive_tariff": "Choose a date from tomorrow onward to change a rate.",
+      "mailbox_auth": "The mailbox rejected the credentials or the folder.",
+      "mailbox_connect": "The mail server is unreachable."
     }
   },
   "entity": {
@@ -74,6 +106,91 @@
       },
       "year_volume": {
         "name": "This year's consumption"
+      },
+      "last_sync": {
+        "name": "Last successful sync"
+      },
+      "interval_hours": {
+        "name": "Last interval duration"
+      },
+      "last_normalized": {
+        "name": "Last interval scaled to 24 h"
+      },
+      "average_7d": {
+        "name": "Estimated daily average over 7 days"
+      },
+      "average_30d": {
+        "name": "Estimated daily average over 30 days"
+      },
+      "previous_month_volume": {
+        "name": "Previous month consumption",
+        "state_attributes": {
+          "partial": {
+            "name": "Incomplete history"
+          }
+        }
+      },
+      "month_change": {
+        "name": "Month-on-month change over equal durations (estimate)",
+        "state_attributes": {
+          "compared_hours": {
+            "name": "Compared duration (h)"
+          }
+        }
+      },
+      "month_cost": {
+        "name": "Estimated monthly variable cost"
+      },
+      "year_cost": {
+        "name": "Estimated yearly variable cost"
+      },
+      "account_balance": {
+        "name": "Contract balance"
+      },
+      "invoice_total": {
+        "name": "Last invoice including tax"
+      },
+      "invoice_date": {
+        "name": "Last invoice date"
+      },
+      "invoice_due": {
+        "name": "Outstanding on last invoice"
+      },
+      "payment_total": {
+        "name": "Last payment"
+      },
+      "payment_date": {
+        "name": "Last payment date"
+      },
+      "invoice_month": {
+        "name": "Expected invoice month"
+      },
+      "debit_total": {
+        "name": "Next scheduled debit"
+      },
+      "debit_date": {
+        "name": "Next debit date"
+      },
+      "provider_average": {
+        "name": "Supplier daily average",
+        "state_attributes": {
+          "period_start": {
+            "name": "Period start"
+          },
+          "period_end": {
+            "name": "Period end"
+          }
+        }
+      },
+      "provider_threshold": {
+        "name": "Supplier consumption threshold"
+      },
+      "reading_kind": {
+        "name": "Last reading type",
+        "state": {
+          "actual": "Actual",
+          "estimated": "Estimated"
+        }
       }
     },
     "binary_sensor": {
@@ -94,6 +211,9 @@
           },
           "energy_statistic_id": {
             "name": "Energy statistic ID"
+          },
+          "inconsistent_intervals": {
+            "name": "Inconsistent intervals in history"
           }
         }
       },
@@ -102,8 +222,20 @@
         "state_attributes": {
           "threshold_litres": {
             "name": "Alert threshold (L)"
+          },
+          "per_day": {
+            "name": "Threshold per 24 h"
+          },
+          "interval_hours": {
+            "name": "Last interval duration (h)"
           }
         }
+      },
+      "stale_reading": {
+        "name": "Reading older than 72 h"
+      },
+      "provider_alert": {
+        "name": "Supplier consumption alert service"
       }
     },
     "button": {

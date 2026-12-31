@@ -8,6 +8,8 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, DecimalException
 from zoneinfo import ZoneInfo
 
+from .intervals import average_24h
+
 PARIS = ZoneInfo("Europe/Paris")
 UTC = timezone.utc
 
@@ -160,7 +162,7 @@ class Summary:
 
 
 def summarize(readings: tuple[Reading, ...], today: date) -> Summary:
-    """Calculate totals and a mean per day with a published volume."""
+    """Keep calendar totals by reading date and average over elapsed time."""
     by_day: dict[date, int] = defaultdict(int)
     for reading in readings:
         if reading.volume_litres is not None:
@@ -173,7 +175,7 @@ def summarize(readings: tuple[Reading, ...], today: date) -> Summary:
     ]
     yearly = [litres for day, litres in by_day.items() if day.year == today.year]
     return Summary(
-        sum(by_day.values()) / len(by_day) if by_day else None,
+        average_24h(readings),
         sum(monthly) / 1000 if monthly else None,
         sum(yearly) / 1000 if yearly else None,
     )
@@ -223,3 +225,37 @@ def history_overview(readings: tuple[Reading, ...], now: datetime) -> dict[str, 
             0, int((now - latest.measured_at).total_seconds() // 3600)
         ),
     }
+
+
+def reading_kind(payload: object, latest: Reading, contract: str) -> str | None:
+    """Only accept unambiguous labels from the right date and contract."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("consommations"), list):
+        return None
+    labels = {"reel": "actual", "réel": "actual", "estime": "estimated", "estimé": "estimated"}
+    matches = []
+    exact = []
+    for row in payload["consommations"]:
+        if not isinstance(row, dict):
+            return None
+        for key in ("numeroContrat", "numeroContratAbonnement"):
+            if key in row and str(row[key]) != contract:
+                return None
+        raw = row.get("dateReleve")
+        if not isinstance(raw, str):
+            return None
+        try:
+            stamp = datetime.fromisoformat(raw)
+        except ValueError:
+            return None
+        local = stamp.astimezone(PARIS) if stamp.tzinfo else stamp.replace(tzinfo=PARIS)
+        if local.date() != latest.day or row.get("valeurIndex") is None:
+            continue
+        if _whole_litres(row["valeurIndex"]) != latest.index_litres:
+            continue
+        label = labels.get(str(row.get("typeAgregat")).strip().casefold())
+        matches.append(label)
+        if stamp.tzinfo and stamp.astimezone(UTC) == latest.measured_at:
+            exact.append(label)
+    # A daily chart may label the day at midnight instead of the meter time.
+    candidates = exact or matches
+    return candidates[0] if len(candidates) == 1 else None

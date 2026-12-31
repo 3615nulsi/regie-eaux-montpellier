@@ -18,6 +18,18 @@
           "username": "Identifiant",
           "password": "Mot de passe"
         }
+      },
+      "request_code": {
+        "title": "Reconnecter le compteur",
+        "description": "La session de la Régie a expiré. Validez quand vous pouvez consulter vos e-mails. La Régie enverra un code valable cinq minutes."
+      },
+      "mfa": {
+        "title": "Valider la connexion à la Régie",
+        "description": "Saisissez le dernier code reçu par e-mail dans les cinq minutes. Pour en recevoir un autre, cochez la case et validez en laissant le champ vide.",
+        "data": {
+          "code": "Code reçu par e-mail",
+          "resend": "Demander un nouveau code"
+        }
       }
     },
     "error": {
@@ -26,8 +38,9 @@
       "cannot_connect": "Le portail est temporairement inaccessible. Réessayez plus tard.",
       "unexpected_response": "Le portail a renvoyé une réponse inattendue pendant la lecture du contrat. Consultez les journaux de Home Assistant.",
       "unexpected_login_response": "La réponse de connexion du portail est inattendue. Consultez les journaux de Home Assistant pour connaître l’étape qui a échoué.",
-      "mfa_required": "Ce compte exige une seconde étape d’authentification. L’accès à ce compte se fait dans l’agence en ligne.",
-      "no_default_contract": "Le portail n’indique aucun contrat par défaut pour ce compte. Saisissez le numéro indiqué sur votre facture."
+      "no_default_contract": "Le portail n’indique aucun contrat par défaut pour ce compte. Saisissez le numéro indiqué sur votre facture.",
+      "invalid_code": "Code invalide. Vérifiez le dernier e-mail de la Régie.",
+      "expired_code": "Code ou session expiré. Validez pour demander un nouveau code."
     },
     "abort": {
       "already_configured": "Ce contrat est déjà configuré.",
@@ -38,21 +51,40 @@
   "options": {
     "step": {
       "init": {
-        "title": "Alertes et coût de l’eau",
-        "description": "Saisissez 0 L pour désactiver l’alerte de consommation. Le coût estimé couvre la part variable TTC. Le premier tarif s’applique à partir de la date choisie. Pour changer le montant, choisissez une date future. Si le portail saute un jour, le relevé suivant regroupe plusieurs jours : l’option répartit ce volume à parts égales (estimation) dans les statistiques et les totaux. Le capteur du dernier relevé garde la valeur réelle.",
+        "title": "Alertes, coût et contrat",
+        "description": "Saisissez 0 L pour désactiver l’alerte de consommation. Le coût estimé couvre la part variable TTC. Le premier tarif s’applique à partir de la date choisie. Pour changer le montant, choisissez une date future. Par défaut, le seuil porte sur le volume brut du dernier relevé. Le mode 24 h compare ce volume ramené à 24 h selon la durée réelle. Ce réglage reste local à Home Assistant. Le suivi facultatif du contrat enregistre des données financières dans Home Assistant et son historique. Si le portail saute un jour, l’option de répartition partage le volume suivant à parts égales (estimation) dans les statistiques et les totaux.",
         "data": {
           "alert_threshold": "Seuil d’alerte (L)",
           "cost_enabled": "Activer le coût estimé",
           "price_per_m3": "Tarif variable TTC",
           "tariff_effective_from": "Date d’entrée en vigueur du tarif",
-          "spread_missing_days": "Répartir la consommation sur les jours sans relevé"
+          "spread_missing_days": "Répartir la consommation sur les jours sans relevé",
+          "alert_per_day": "Comparer le dernier intervalle sur une base de 24 h",
+          "billing_enabled": "Activer le suivi de facturation",
+          "debits_enabled": "Activer le suivi des prélèvements",
+          "provider_enabled": "Afficher les informations de consommation de la Régie",
+          "mailbox_enabled": "Lire le code de connexion dans ma boîte mail"
+        }
+      },
+      "mailbox": {
+        "title": "Lecture automatique du code",
+        "description": "Home Assistant lit le code envoyé par la Régie et reconnecte le compteur seul. La boîte est ouverte en lecture seule et seuls les messages arrivés après la demande de code sont consultés. Le mot de passe est enregistré dans Home Assistant : préférez une adresse dédiée ou un mot de passe d’application. Laissez le mot de passe vide pour garder celui déjà enregistré.",
+        "data": {
+          "host": "Serveur IMAP",
+          "port": "Port (SSL)",
+          "username": "Adresse ou identifiant",
+          "password": "Mot de passe d’application",
+          "folder": "Dossier",
+          "sender": "Expéditeur à accepter (facultatif)"
         }
       }
     },
     "error": {
       "invalid_price": "Saisissez un prix positif ou nul avec au plus quatre décimales.",
       "invalid_tariff_date": "Saisissez une date valide.",
-      "retroactive_tariff": "Choisissez une date à partir de demain pour modifier un tarif."
+      "retroactive_tariff": "Choisissez une date à partir de demain pour modifier un tarif.",
+      "mailbox_auth": "La boîte mail a refusé les identifiants ou le dossier.",
+      "mailbox_connect": "Le serveur de messagerie est injoignable."
     }
   },
   "entity": {
@@ -74,6 +106,91 @@
       },
       "year_volume": {
         "name": "Consommation de l’année"
+      },
+      "last_sync": {
+        "name": "Dernière synchronisation réussie"
+      },
+      "interval_hours": {
+        "name": "Durée du dernier intervalle"
+      },
+      "last_normalized": {
+        "name": "Dernier intervalle ramené à 24 h"
+      },
+      "average_7d": {
+        "name": "Moyenne quotidienne estimée sur 7 jours"
+      },
+      "average_30d": {
+        "name": "Moyenne quotidienne estimée sur 30 jours"
+      },
+      "previous_month_volume": {
+        "name": "Consommation du mois précédent",
+        "state_attributes": {
+          "partial": {
+            "name": "Historique incomplet"
+          }
+        }
+      },
+      "month_change": {
+        "name": "Évolution mensuelle à durée égale (estimation)",
+        "state_attributes": {
+          "compared_hours": {
+            "name": "Durée comparée (h)"
+          }
+        }
+      },
+      "month_cost": {
+        "name": "Coût variable estimé du mois"
+      },
+      "year_cost": {
+        "name": "Coût variable estimé de l’année"
+      },
+      "account_balance": {
+        "name": "Solde du contrat"
+      },
+      "invoice_total": {
+        "name": "Dernière facture TTC"
+      },
+      "invoice_date": {
+        "name": "Date de la dernière facture"
+      },
+      "invoice_due": {
+        "name": "Reste dû sur la dernière facture"
+      },
+      "payment_total": {
+        "name": "Dernier paiement"
+      },
+      "payment_date": {
+        "name": "Date du dernier paiement"
+      },
+      "invoice_month": {
+        "name": "Mois prévu de la prochaine facture"
+      },
+      "debit_total": {
+        "name": "Prochain prélèvement prévu"
+      },
+      "debit_date": {
+        "name": "Date du prochain prélèvement"
+      },
+      "provider_average": {
+        "name": "Moyenne quotidienne de la Régie",
+        "state_attributes": {
+          "period_start": {
+            "name": "Début de la période"
+          },
+          "period_end": {
+            "name": "Fin de la période"
+          }
+        }
+      },
+      "provider_threshold": {
+        "name": "Seuil de consommation de la Régie"
+      },
+      "reading_kind": {
+        "name": "Nature du dernier relevé",
+        "state": {
+          "actual": "Réel",
+          "estimated": "Estimé"
+        }
       }
     },
     "binary_sensor": {
@@ -94,6 +211,9 @@
           },
           "energy_statistic_id": {
             "name": "Identifiant de la statistique Énergie"
+          },
+          "inconsistent_intervals": {
+            "name": "Intervalles incohérents dans l’historique"
           }
         }
       },
@@ -102,8 +222,20 @@
         "state_attributes": {
           "threshold_litres": {
             "name": "Seuil d’alerte (L)"
+          },
+          "per_day": {
+            "name": "Seuil sur 24 h"
+          },
+          "interval_hours": {
+            "name": "Durée du dernier intervalle (h)"
           }
         }
+      },
+      "stale_reading": {
+        "name": "Relevé de plus de 72 h"
+      },
+      "provider_alert": {
+        "name": "Service d’alerte de consommation de la Régie"
       }
     },
     "button": {

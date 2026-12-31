@@ -31,8 +31,8 @@ class NoRedirects(HTTPRedirectHandler):
 class TerminalTransport:
     """Use the standard HTTPS client for a one-off connection check."""
 
-    def __init__(self):
-        self.cookies = CookieJar()
+    def __init__(self, cookies=None):
+        self.cookies = cookies if cookies is not None else CookieJar()
         self.opener = build_opener(HTTPCookieProcessor(self.cookies), NoRedirects())
 
     def clear_cookies(self):
