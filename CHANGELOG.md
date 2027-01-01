@@ -1,5 +1,9 @@
 # Journal des changements
 
+## 0.4.1 · 1er janvier 2027 (fork 3615nulsi)
+
+- Quand un expéditeur est précisé, le tri est fait par le serveur de messagerie : les autres messages ne sont plus téléchargés.
+
 ## 0.4.0 · 31 décembre 2026 (fork 3615nulsi)
 
 - Fusion de la 0.3.1 de MisteurZZ avec les ajouts du fork (rattrapage, jours sans relevé, contrat par défaut, diagnostic).

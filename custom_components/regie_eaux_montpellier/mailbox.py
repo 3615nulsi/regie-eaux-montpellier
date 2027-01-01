@@ -1,7 +1,8 @@
 """Read the emailed sign-in code from the subscriber's own mailbox over IMAP.
 
 Nothing is modified: the folder is opened read-only and messages stay unread.
-Only messages that arrive after the code was requested are ever downloaded.
+Only messages that arrive after the code was requested are ever downloaded, and only
+those from the accepted sender when one is set.
 Every function here blocks and must run in an executor.
 """
 
@@ -77,6 +78,11 @@ class _Text(HTMLParser):
             self.parts.append(data)
 
 
+def _quoted(value: str) -> str:
+    """Quote an IMAP string."""
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def _body(message: EmailMessage) -> str:
     part = message.get_body(preferencelist=("plain", "html"))
     if part is None:
@@ -141,7 +147,14 @@ class Mailbox:
 
     @property
     def _quoted_folder(self) -> str:
-        return '"' + self.folder.replace("\\", "\\\\").replace('"', '\\"') + '"'
+        return _quoted(self.folder)
+
+    def _criteria(self, uid: int) -> list[str]:
+        """Let the server select the sender, so that other messages are never downloaded."""
+        criteria = ["UID", f"{uid}:*"]
+        if self.sender and self.sender.isascii() and self.sender.isprintable():
+            criteria += ["FROM", _quoted(self.sender)]
+        return criteria
 
     @contextmanager
     def _connect(self) -> Iterator[IMAP4_SSL]:
@@ -182,7 +195,7 @@ class Mailbox:
         with self._connect() as connection:
             if connection.select(self._quoted_folder, readonly=True)[0] != "OK":
                 raise MailboxAuthError("Mail folder is not available")
-            status, data = connection.uid("SEARCH", "UID", f"{uid}:*")
+            status, data = connection.uid("SEARCH", *self._criteria(uid))
             if status != "OK":
                 raise MailboxError("Mail search failed")
             # "n:*" also returns the last message when nothing is newer.

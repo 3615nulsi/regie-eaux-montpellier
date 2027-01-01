@@ -50,6 +50,9 @@ class FakeIMAP:
         if command == "SEARCH":
             first = int(args[1].split(":")[0])
             found = [n for n in self.messages if n >= first] or [max(self.messages)]
+            if len(args) > 2:
+                assert args[2] == "FROM"
+                found = [n for n in found if args[3].strip('"').encode() in self.messages[n]]
             return "OK", [" ".join(map(str, found)).encode()]
         assert "BODY.PEEK" in args[1]
         return "OK", [(b"header", self.messages[int(args[0])]), b")"]
@@ -134,6 +137,21 @@ class MailboxTest(TestCase):
         FakeIMAP.messages |= {8: mail("Votre code : 222222"), 9: mail("Votre code : 333333")}
         self.assertEqual(self.box.codes_since(first), ["333333", "222222"])
         self.assertEqual(FakeIMAP.last.calls[-1], "logout")
+
+    def test_other_senders_are_never_downloaded(self):
+        box = Mailbox("imap.example.org", "user", "password", sender="ael@regiedeseaux.example")
+        FakeIMAP.messages |= {
+            8: mail("Votre code : 222222", sender="Agence <ael@regiedeseaux.example>"),
+            9: mail("Votre code : 999999", sender="Banque <a@example.com>"),
+        }
+        self.assertEqual(box.codes_since(8), ["222222"])
+        self.assertEqual([c[1] for c in FakeIMAP.last.calls if c[0] == "FETCH"], ["8"])
+
+    def test_sender_is_quoted(self):
+        box = Mailbox("h", "u", "p", sender='a"b\\c')
+        self.assertEqual(box._criteria(5), ["UID", "5:*", "FROM", '"a\\"b\\\\c"'])
+        for sender in ("", "Régie", "a\r\nb"):
+            self.assertEqual(Mailbox("h", "u", "p", sender=sender)._criteria(5), ["UID", "5:*"])
 
     def test_errors_hide_details(self):
         FakeIMAP.refuse = True

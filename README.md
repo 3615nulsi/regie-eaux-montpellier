@@ -2,7 +2,7 @@
 
 Intégration personnalisée pour le portail abonnés de la Régie des eaux de Montpellier Méditerranée Métropole. Elle récupère les relevés du compteur d’eau et importe les volumes à leur date de mesure dans le tableau de bord Énergie. Elle est configurée depuis l’interface de Home Assistant et s’exécute sur Home Assistant OS sans navigateur.
 
-**Version 0.4.0 (fork 3615nulsi)** · Reprend la 0.3.1 de MisteurZZ, avec la lecture automatique du code reçu par e-mail, le rattrapage à 13 h 15 et 19 h 15, la répartition des jours sans relevé et le contrat par défaut. La relève principale reste à 05 h 15, heure de Paris.
+**Version 0.4.1 (fork 3615nulsi)** · Reprend la 0.3.1 de MisteurZZ, avec la lecture automatique du code reçu par e-mail, le rattrapage à 13 h 15 et 19 h 15, la répartition des jours sans relevé et le contrat par défaut. La relève principale reste à 05 h 15, heure de Paris.
 
 ## Connexion avec un code reçu par e-mail
 
@@ -19,7 +19,7 @@ Dès que l’intégration détecte cette double authentification, elle suspend l
 Dans **Configurer**, cochez **Lire le code de connexion dans ma boîte mail**, puis indiquez un accès IMAP. Quand la session a expiré, l’intégration demande un code, attend l’e-mail pendant cinq minutes au plus, valide le code et reprend la relève.
 
 - La boîte est ouverte en lecture seule. Les messages restent non lus et seuls ceux arrivés après la demande sont téléchargés.
-- Sans expéditeur précisé, le message doit mentionner la Régie des eaux.
+- Avec un expéditeur précisé (`regiedeseaux.montpellier3m.fr` pour les e-mails directs de la Régie), le serveur de messagerie fait le tri et les autres messages ne sont pas téléchargés. C’est le réglage conseillé pour une boîte personnelle. Sans expéditeur, tous les messages arrivés pendant l’attente sont examinés et le bon doit mentionner la Régie des eaux.
 - Une demande de code par heure au plus et trois essais par demande. En cas d’échec, Home Assistant ouvre la demande de réauthentification habituelle et réessaie à la relève suivante.
 - Le mot de passe de la boîte est enregistré dans la configuration de Home Assistant, comme celui du portail. Préférez une adresse dédiée qui reçoit uniquement ces e-mails, avec un mot de passe d’application. Désactiver l’option efface ces accès.
 - La double authentification protège moins le compte si Home Assistant connaît à la fois le mot de passe du portail et la boîte mail.
