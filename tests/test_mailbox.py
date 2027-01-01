@@ -69,6 +69,26 @@ class FindCodeTest(TestCase):
             with self.subTest(text=text):
                 self.assertEqual(find_code(text), code)
 
+    def test_actual_portal_wording(self):
+        """Wording of the January 2027 email, with invented codes."""
+        for code in ("AB3DEF", "ABCDEF", "123456", "2027AB"):
+            text = (
+                "Service des eaux\n\nCher Client,\n\nVoici le code temporaire qui vous sera utile "
+                "pour pouvoir vous connecter à votre compte.\n\n"
+                f"Votre code est: {code}\nCe code expire le 01/01/2027 à 16:50.\n\n"
+                "Votre Conseiller de Clientèle\n"
+            )
+            html = "".join(f"<p>{line}</p>" for line in text.split("\n")).replace(code, f"<b>{code}</b>")
+            sender = "Votre Agence en ligne <no-reply-ael@regiedeseaux.montpellier3m.fr>"
+            subject = "Code temporaire d'authentification"
+            with self.subTest(code=code):
+                self.assertEqual(code_from_message(mail(text, sender=sender, subject=subject)), code)
+                self.assertEqual(code_from_message(mail(html=html, sender=sender, subject=subject)), code)
+                forwarded = f"Début du message transféré :\n\nDe: {sender}\nObjet: {subject}\n\n{text}"
+                self.assertEqual(
+                    code_from_message(mail(forwarded, sender="Client <a@example.org>")), code
+                )
+
     def test_no_guess(self):
         for text in (
             "", "Bonjour", "Votre facture 1234567 est disponible", "Code postal 34000",

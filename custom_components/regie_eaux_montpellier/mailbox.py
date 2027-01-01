@@ -26,7 +26,12 @@ MAX_BYTES = 200_000
 TIMEOUT = 20
 
 _UTILITY = re.compile(r"r[ée]gie\s+des\s+eaux|regiedeseaux", re.IGNORECASE)
-# A digit is required, so that ordinary words are never mistaken for a code.
+# The portal sends "Votre code est: AB3DEF". Codes are random, so some have no digit:
+# a token without one is only accepted right after this label.
+_LABELLED = re.compile(
+    r"\bcode\b(?!\s+(?:postal|client))[^:\n]{0,40}:\s*([A-Z0-9]{4,10})(?![\w/@-])"
+)
+# Elsewhere, a digit is required, so that ordinary words are never mistaken for a code.
 _TOKEN = r"(?<![\w/.,@#+-])(?!0\d{9}\b)(?=[A-Z0-9]*[0-9])[A-Z0-9]{4,10}(?![\w/@%€]|[.,:-]\w)"
 _CANDIDATE = re.compile(_TOKEN)
 _ALONE = re.compile(rf"^\W*({_TOKEN})\W*$", re.MULTILINE)
@@ -88,6 +93,8 @@ def _body(message: EmailMessage) -> str:
 def find_code(text: str) -> str | None:
     """Return the most plausible one-time code, or nothing rather than a guess."""
     text = _SPLIT_DIGITS.sub(r"\1\2", text)
+    if match := _LABELLED.search(text):
+        return match[1]
     if match := _ALONE.search(text):
         if not _YEAR.fullmatch(match[1]):
             return match[1]
