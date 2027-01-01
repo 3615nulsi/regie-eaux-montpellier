@@ -1,5 +1,11 @@
 # Journal des changements
 
+## 0.4.2 · 1er janvier 2027 (fork 3615nulsi)
+
+- Recherche du code dans les indésirables quand un expéditeur est précisé.
+- Option pour mettre à la corbeille le message dont le code a été utilisé.
+- Le diagnostic n’annonce plus une synchronisation réussie pendant l’attente d’un code.
+
 ## 0.4.1 · 1er janvier 2027 (fork 3615nulsi)
 
 - Quand un expéditeur est précisé, le tri est fait par le serveur de messagerie : les autres messages ne sont plus téléchargés.

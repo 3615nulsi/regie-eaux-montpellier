@@ -290,11 +290,12 @@ class WaterOptionsFlow(OptionsFlow):
                 "password": user_input.get("password") or saved.get("password", ""),
                 "folder": user_input["folder"].strip() or DEFAULT_FOLDER,
                 "sender": user_input.get("sender", "").strip(),
+                "delete_used": user_input.get("delete_used", False),
             }
             try:
                 if not settings["password"]:
                     raise MailboxAuthError("Missing password")
-                await self.hass.async_add_executor_job(Mailbox(**settings).next_uid)
+                await self.hass.async_add_executor_job(Mailbox(**settings).mark)
             except MailboxAuthError:
                 errors["base"] = "mailbox_auth"
             except MailboxError:
@@ -303,7 +304,7 @@ class WaterOptionsFlow(OptionsFlow):
                 return self.async_create_entry(data={**self._updated, CONF_MAILBOX: settings})
 
         shown = {"host": "imap.gmail.com", "port": DEFAULT_PORT, "username": "",
-                 "folder": DEFAULT_FOLDER, "sender": "", **saved, **(user_input or {})}
+                 "folder": DEFAULT_FOLDER, "sender": "", "delete_used": False, **saved, **(user_input or {})}
         return self.async_show_form(
             step_id="mailbox",
             data_schema=vol.Schema({
@@ -318,6 +319,7 @@ class WaterOptionsFlow(OptionsFlow):
                 ),
                 vol.Required("folder", default=shown["folder"]): TextSelector(),
                 vol.Optional("sender", description={"suggested_value": shown["sender"]}): TextSelector(),
+                vol.Required("delete_used", default=shown["delete_used"]): BooleanSelector(),
             }),
             errors=errors,
         )

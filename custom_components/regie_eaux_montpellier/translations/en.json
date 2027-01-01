@@ -68,14 +68,15 @@
       },
       "mailbox": {
         "title": "Automatic code reading",
-        "description": "Home Assistant reads the code sent by the utility and reconnects the meter on its own. The mailbox is opened read-only and only messages received after the code request are read. The password is stored in Home Assistant: prefer a dedicated address or an app password. Leave the password empty to keep the saved one.",
+        "description": "Home Assistant reads the code sent by the utility and reconnects the meter on its own. Only messages received after the code request are read. The password is stored in Home Assistant: prefer a dedicated address or an app password. Leave the password empty to keep the saved one. When a sender is set, the junk folder is read too and only messages from that sender are downloaded.",
         "data": {
           "host": "IMAP server",
           "port": "Port (SSL)",
           "username": "Address or username",
           "password": "App password",
           "folder": "Folder",
-          "sender": "Accepted sender (optional)"
+          "sender": "Accepted sender (optional)",
+          "delete_used": "Move the message to the trash once its code has been used"
         }
       }
     },

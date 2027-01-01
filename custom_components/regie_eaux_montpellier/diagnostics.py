@@ -16,7 +16,9 @@ async def async_get_config_entry_diagnostics(
     coordinator = entry.runtime_data
     latest = coordinator.latest
     return {
-        "last_sync_success": coordinator.last_update_success,
+        # Cached readings alone do not prove that the portal answered.
+        "last_sync_success": coordinator.last_update_success and coordinator.last_sync is not None,
+        "waiting_for_code": coordinator.waiting_for_code,
         "has_readings": latest is not None,
         "last_reading_has_volume": latest is not None and latest.volume_litres is not None,
         **history_overview(coordinator.readings, dt_util.utcnow()),

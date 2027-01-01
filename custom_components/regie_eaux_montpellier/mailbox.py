@@ -1,6 +1,7 @@
 """Read the emailed sign-in code from the subscriber's own mailbox over IMAP.
 
-Nothing is modified: the folder is opened read-only and messages stay unread.
+Folders are opened read-only and messages stay unread. The only change ever made, when
+the subscriber asked for it, is to delete the one message whose code was accepted.
 Only messages that arrive after the code was requested are ever downloaded, and only
 those from the accepted sender when one is set.
 Every function here blocks and must run in an executor.
@@ -25,6 +26,11 @@ DEFAULT_FOLDER = "INBOX"
 MAX_MESSAGES = 10
 MAX_BYTES = 200_000
 TIMEOUT = 20
+
+# Servers announce these folders (RFC 6154). The names are for those that do not.
+_JUNK = (b"\\junk", ("junk", "spam", "quarantaine", "junk e-mail", "bulk mail"))
+_TRASH = (b"\\trash", ("trash", "corbeille", "deleted items", "deleted messages"))
+_FOLDER = re.compile(rb'\((?P<flags>[^)]*)\) (?:"(?:[^"\\]|\\.)*"|NIL) (?P<name>"(?:[^"\\]|\\.)*"|[^\s"]+)$')
 
 _UTILITY = re.compile(r"r[ée]gie\s+des\s+eaux|regiedeseaux", re.IGNORECASE)
 # The portal sends "Votre code est: AB3DEF". Codes are random, so some have no digit:
@@ -129,6 +135,38 @@ def code_from_message(raw: bytes, sender: str = "") -> str | None:
     return find_code(f"{body}\n{subject}")
 
 
+def _find_folder(connection: IMAP4_SSL, kind: tuple[bytes, tuple[str, ...]]) -> str | None:
+    """Return the junk or trash folder, written as the server expects it."""
+    flag, names = kind
+    status, rows = connection.list()
+    if status != "OK":
+        return None
+    folders = [match for row in rows if isinstance(row, bytes) and (match := _FOLDER.match(row))]
+    for match in folders:
+        if flag in match["flags"].lower().split():
+            return match["name"].decode("ascii", "replace")
+    for match in folders:
+        name = match["name"].decode("ascii", "replace")
+        if re.split(r"[./]", name.strip('"'))[-1].casefold() in names:
+            return name
+    return None
+
+
+@dataclass(frozen=True, repr=False)
+class FoundCode:
+    """A code, and where its message is."""
+
+    code: str
+    folder: str
+    validity: bytes | None
+    uid: int
+
+
+def _validity(connection: IMAP4_SSL) -> bytes | None:
+    """Identify the folder's numbering, which a server may restart."""
+    return connection.response("UIDVALIDITY")[1][0]
+
+
 @dataclass(frozen=True, repr=False)
 class Mailbox:
     """Connection settings for one mailbox folder."""
@@ -139,6 +177,7 @@ class Mailbox:
     port: int = DEFAULT_PORT
     folder: str = DEFAULT_FOLDER
     sender: str = ""
+    delete_used: bool = False
 
     @classmethod
     def from_options(cls, options: Mapping) -> Mailbox | None:
@@ -180,29 +219,70 @@ class Mailbox:
             except (OSError, IMAP4.error):
                 pass
 
-    def next_uid(self) -> int:
-        """Return the identifier the next incoming message will receive."""
-        with self._connect() as connection:
-            status, data = connection.status(self._quoted_folder, "(UIDNEXT)")
-            match = re.search(rb"UIDNEXT (\d+)", data[0] or b"") if status == "OK" else None
-            if match is None:
-                raise MailboxAuthError("Mail folder is not available")
-            return int(match[1])
+    @staticmethod
+    def _next_uid(connection: IMAP4_SSL, folder: str) -> int | None:
+        status, data = connection.status(folder, "(UIDNEXT)")
+        match = re.search(rb"UIDNEXT (\d+)", data[0] or b"") if status == "OK" else None
+        return int(match[1]) if match else None
 
-    def codes_since(self, uid: int) -> list[str]:
-        """Return the codes received from this identifier on, latest first."""
+    def mark(self) -> dict[str, int]:
+        """Return the identifier the next message will receive in each folder to read.
+
+        Junk is only read when a sender is set, so that the server selects its messages.
+        """
+        with self._connect() as connection:
+            main = self._quoted_folder
+            uid = self._next_uid(connection, main)
+            if uid is None:
+                raise MailboxAuthError("Mail folder is not available")
+            marks = {main: uid}
+            if self.sender and (junk := _find_folder(connection, _JUNK)):
+                if junk.strip('"') != main.strip('"'):
+                    if (uid := self._next_uid(connection, junk)) is not None:
+                        marks[junk] = uid
+            return marks
+
+    def codes_since(self, marks: dict[str, int]) -> list[FoundCode]:
+        """Return the codes received since then, latest first in each folder."""
         codes = []
         with self._connect() as connection:
-            if connection.select(self._quoted_folder, readonly=True)[0] != "OK":
-                raise MailboxAuthError("Mail folder is not available")
-            status, data = connection.uid("SEARCH", *self._criteria(uid))
-            if status != "OK":
-                raise MailboxError("Mail search failed")
-            # "n:*" also returns the last message when nothing is newer.
-            found = sorted((n for n in map(int, (data[0] or b"").split()) if n >= uid), reverse=True)
-            for number in found[:MAX_MESSAGES]:
-                _, parts = connection.uid("FETCH", str(number), f"(BODY.PEEK[]<0.{MAX_BYTES}>)")
-                for part in parts:
-                    if isinstance(part, tuple) and (code := code_from_message(part[1], self.sender)):
-                        codes.append(code)
+            for folder, uid in marks.items():
+                if connection.select(folder, readonly=True)[0] != "OK":
+                    raise MailboxError("Mail folder is not available")
+                validity = _validity(connection)
+                status, data = connection.uid("SEARCH", *self._criteria(uid))
+                if status != "OK":
+                    raise MailboxError("Mail search failed")
+                # "n:*" also returns the last message when nothing is newer.
+                found = sorted(
+                    (n for n in map(int, (data[0] or b"").split()) if n >= uid), reverse=True
+                )
+                for number in found[:MAX_MESSAGES]:
+                    _, parts = connection.uid("FETCH", str(number), f"(BODY.PEEK[]<0.{MAX_BYTES}>)")
+                    for part in parts:
+                        if isinstance(part, tuple) and (code := code_from_message(part[1], self.sender)):
+                            codes.append(FoundCode(code, folder, validity, number))
         return codes
+
+    def delete(self, found: FoundCode) -> None:
+        """Move this message to the trash, or erase it if the mailbox has none."""
+        with self._connect() as connection:
+            capabilities = (connection.capability()[1][0] or b"").upper().split()
+            trash = _find_folder(connection, _TRASH)
+            if connection.select(found.folder)[0] != "OK" or _validity(connection) != found.validity:
+                raise MailboxError("Message is no longer available")
+            uid = str(found.uid)
+            if trash and b"MOVE" in capabilities:
+                if connection.uid("MOVE", uid, trash)[0] != "OK":
+                    raise MailboxError("Message could not be moved to the trash")
+                return
+            if trash:
+                if connection.uid("COPY", uid, trash)[0] != "OK":
+                    raise MailboxError("Message could not be moved to the trash")
+            elif b"UIDPLUS" not in capabilities:
+                raise MailboxError("Mail server cannot delete a single message")
+            if connection.uid("STORE", uid, "+FLAGS.SILENT", r"(\Deleted)")[0] != "OK":
+                raise MailboxError("Message could not be deleted")
+            # A plain EXPUNGE would also erase messages marked by other programs.
+            if b"UIDPLUS" in capabilities:
+                connection.uid("EXPUNGE", uid)

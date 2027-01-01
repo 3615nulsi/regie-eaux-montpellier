@@ -271,6 +271,11 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
         )
         return True
 
+    @property
+    def waiting_for_code(self) -> bool:
+        """Return whether an automatic sign-in is in progress."""
+        return self._sign_in is not None
+
     async def _async_sign_in(self) -> None:
         """Request one code, read it from the mailbox, then resume the readings."""
         try:
@@ -309,7 +314,7 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
         if mailbox is None:
             raise MFARequired("Mailbox is no longer configured")
         # Checked first, so that no code is sent to an unreadable mailbox.
-        first_uid = await self.hass.async_add_executor_job(mailbox.next_uid)
+        marks = await self.hass.async_add_executor_job(mailbox.mark)
         session = self._client.session
         try:
             await self._client.start_login()
@@ -324,12 +329,13 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
         while session.waiting:
             await asyncio.sleep(CODE_POLL_INTERVAL)
             try:
-                codes = await self.hass.async_add_executor_job(mailbox.codes_since, first_uid)
+                codes = await self.hass.async_add_executor_job(mailbox.codes_since, marks)
             except MailboxAuthError:
                 raise
             except MailboxError:
                 continue
-            for code in codes:
+            for found in codes:
+                code = found.code
                 if code in tried:
                     continue
                 if len(tried) >= MAX_CODE_ATTEMPTS:
@@ -339,6 +345,11 @@ class WaterCoordinator(DataUpdateCoordinator[tuple[Reading, ...]]):
                     await self._client.submit_code(code)
                 except CodeRejected:
                     continue
+                if mailbox.delete_used:
+                    try:
+                        await self.hass.async_add_executor_job(mailbox.delete, found)
+                    except MailboxError as err:
+                        _LOGGER.warning("Used code message was not deleted: %s", err)
                 return
         raise MFARequired(
             "Portal rejected the code found in the mailbox" if tried

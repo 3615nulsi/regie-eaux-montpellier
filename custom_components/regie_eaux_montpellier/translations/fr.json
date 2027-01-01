@@ -68,14 +68,15 @@
       },
       "mailbox": {
         "title": "Lecture automatique du code",
-        "description": "Home Assistant lit le code envoyé par la Régie et reconnecte le compteur seul. La boîte est ouverte en lecture seule et seuls les messages arrivés après la demande de code sont consultés. Le mot de passe est enregistré dans Home Assistant : préférez une adresse dédiée ou un mot de passe d’application. Laissez le mot de passe vide pour garder celui déjà enregistré.",
+        "description": "Home Assistant lit le code envoyé par la Régie et reconnecte le compteur seul. Seuls les messages arrivés après la demande de code sont consultés. Le mot de passe est enregistré dans Home Assistant : préférez une adresse dédiée ou un mot de passe d’application. Laissez le mot de passe vide pour garder celui déjà enregistré. Avec un expéditeur précisé, les indésirables sont aussi consultés et seuls ses messages sont téléchargés.",
         "data": {
           "host": "Serveur IMAP",
           "port": "Port (SSL)",
           "username": "Adresse ou identifiant",
           "password": "Mot de passe d’application",
           "folder": "Dossier",
-          "sender": "Expéditeur à accepter (facultatif)"
+          "sender": "Expéditeur à accepter (facultatif)",
+          "delete_used": "Mettre à la corbeille le message dont le code a été utilisé"
         }
       }
     },

@@ -631,28 +631,34 @@ async def test_cold_restart_keeps_mfa_marker_only(hass, recorder_mock, portal):
 
 
 SETTINGS = {"host": "imap.example.org", "port": 993, "username": "user", "password": "mail-secret",
-            "folder": "INBOX", "sender": ""}
+            "folder": "INBOX", "sender": "", "delete_used": False}
 
 
 @pytest.fixture
 def mailbox():
     """Replace the mailbox, and only wait for emails in simulated time."""
-    from custom_components.regie_eaux_montpellier.mailbox import Mailbox
+    from custom_components.regie_eaux_montpellier.mailbox import FoundCode, Mailbox
 
-    state = {"codes": ["SAMPLE"], "error": None, "polls": 0}
+    state = {"codes": ["SAMPLE"], "error": None, "polls": 0, "deleted": [], "delete_error": None}
 
-    def next_uid(_self):
+    def mark(_self):
         if state["error"]:
             raise state["error"]
-        return 5
+        return {"INBOX": 5}
 
-    def codes_since(_self, uid):
-        assert uid == 5
+    def delete(_self, found):
+        if state["delete_error"]:
+            raise state["delete_error"]
+        state["deleted"].append(found.code)
+
+    def codes_since(_self, marks):
+        assert marks == {"INBOX": 5}
         state["polls"] += 1
-        return state["codes"]
+        return [FoundCode(code, "INBOX", b"1", 5 + n) for n, code in enumerate(state["codes"])]
 
     with (
-        patch.object(Mailbox, "next_uid", next_uid),
+        patch.object(Mailbox, "mark", mark),
+        patch.object(Mailbox, "delete", delete),
         patch.object(Mailbox, "codes_since", codes_since),
         patch(COORDINATOR + ".CODE_POLL_INTERVAL", 0),
     ):
@@ -791,3 +797,27 @@ async def test_default_contract_with_an_emailed_code(hass, recorder_mock, portal
     await hass.async_block_till_done()
     assert result["result"].runtime_data.last_update_success
     assert portal["emails"] == 1
+
+
+async def test_only_the_accepted_message_is_deleted(hass, recorder_mock, portal, mailbox):
+    from custom_components.regie_eaux_montpellier.diagnostics import async_get_config_entry_diagnostics
+    from custom_components.regie_eaux_montpellier.mailbox import MailboxError
+
+    entry = await add_contract(hass)
+    options = {**entry.options, "mailbox": {**SETTINGS, "delete_used": True}}
+    hass.config_entries.async_update_entry(entry, options=options)
+    mailbox["codes"] = ["WRONG1", "SAMPLE", "OTHER1"]
+    portal["mfa"] = True
+    for error in (None, MailboxError("offline")):
+        mailbox["delete_error"] = error
+        hass.data[f"{DOMAIN}.sessions"].clear()
+        hass.data[f"{DOMAIN}.code_requests"].clear()
+        await hass.config_entries.async_reload(entry.entry_id)
+        diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+        assert diagnostics["waiting_for_code"] is not diagnostics["last_sync_success"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+        # A failed deletion does not prevent the readings.
+        assert entry.runtime_data.last_update_success
+        diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+        assert diagnostics["last_sync_success"] and not diagnostics["waiting_for_code"]
+    assert mailbox["deleted"] == ["SAMPLE"]

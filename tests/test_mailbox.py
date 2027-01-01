@@ -41,6 +41,9 @@ class FakeIMAP:
     def status(self, folder, names):
         return "OK", [f"{folder} (UIDNEXT {max(self.messages, default=0) + 1})".encode()]
 
+    def response(self, code):
+        return code, [b"1"]
+
     def select(self, folder, readonly=False):
         assert readonly
         return "OK", [b"1"]
@@ -130,12 +133,12 @@ class MailboxTest(TestCase):
         self.addCleanup(patcher.stop)
 
     def test_only_new_messages_are_downloaded(self):
-        first = self.box.next_uid()
-        self.assertEqual(first, 8)
+        first = self.box.mark()
+        self.assertEqual(first, {'"INBOX"': 8})
         self.assertEqual(self.box.codes_since(first), [])
         self.assertFalse([c for c in FakeIMAP.last.calls if c[0] == "FETCH"])
         FakeIMAP.messages |= {8: mail("Votre code : 222222"), 9: mail("Votre code : 333333")}
-        self.assertEqual(self.box.codes_since(first), ["333333", "222222"])
+        self.assertEqual([f.code for f in self.box.codes_since(first)], ["333333", "222222"])
         self.assertEqual(FakeIMAP.last.calls[-1], "logout")
 
     def test_other_senders_are_never_downloaded(self):
@@ -144,7 +147,7 @@ class MailboxTest(TestCase):
             8: mail("Votre code : 222222", sender="Agence <ael@regiedeseaux.example>"),
             9: mail("Votre code : 999999", sender="Banque <a@example.com>"),
         }
-        self.assertEqual(box.codes_since(8), ["222222"])
+        self.assertEqual([f.code for f in box.codes_since({"INBOX": 8})], ["222222"])
         self.assertEqual([c[1] for c in FakeIMAP.last.calls if c[0] == "FETCH"], ["8"])
 
     def test_sender_is_quoted(self):
@@ -156,8 +159,28 @@ class MailboxTest(TestCase):
     def test_errors_hide_details(self):
         FakeIMAP.refuse = True
         with self.assertRaises(MailboxAuthError) as raised:
-            self.box.next_uid()
+            self.box.mark()
         self.assertNotIn("secret", str(raised.exception))
         self.assertNotIn("password", repr(self.box))
         with patch.object(module, "IMAP4_SSL", side_effect=OSError), self.assertRaises(MailboxError):
-            self.box.next_uid()
+            self.box.mark()
+
+
+class FolderTest(TestCase):
+    def find(self, kind, *rows):
+        class Connection:
+            def list(self):
+                return "OK", list(rows)
+
+        return module._find_folder(Connection(), kind)
+
+    def test_announced_folder_wins(self):
+        rows = (b'(\\HasNoChildren) "/" "Spam"', b'(\\HasNoChildren \\Junk) "/" "Ind&AOk-sirables"', None)
+        self.assertEqual(self.find(module._JUNK, *rows), '"Ind&AOk-sirables"')
+
+    def test_known_names(self):
+        rows = (b'(\\HasChildren) "." INBOX', b'() "." INBOX.Junk', b'() "/" QUARANTAINE', b'() NIL "Trash"')
+        self.assertEqual(self.find(module._JUNK, *rows), "INBOX.Junk")
+        self.assertEqual(self.find(module._JUNK, *rows[2:]), "QUARANTAINE")
+        self.assertEqual(self.find(module._TRASH, *rows), '"Trash"')
+        self.assertIsNone(self.find(module._TRASH, *rows[:3]))
